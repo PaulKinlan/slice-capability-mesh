@@ -41,6 +41,23 @@
       </p>
     </section>
 
+    <section class="why-callout" aria-label="Why this lab exists and what it is useful for">
+      <div class="why-callout-grid">
+        <div class="why-callout-item">
+          <span class="why-label">Why this exists</span>
+          <p>Granting a page or tool access to browser storage normally exposes an entire site's <code>localStorage</code> or <code>IndexedDB</code>, making folder-level least privilege hard to enforce.</p>
+        </div>
+        <div class="why-callout-item">
+          <span class="why-label">What it is good for</span>
+          <p>Minting narrow, revocable <code>/cap/&lt;token&gt;/...</code> URLs over specific Origin Private File System (OPFS) directories via a Service Worker, without leaking sibling private directories.</p>
+        </div>
+        <div class="why-callout-item">
+          <span class="why-label">What to try first</span>
+          <p>Click <strong>Seed OPFS &amp; Mint /workspace Token</strong> and <strong>Fetch /cap/.../notes.md</strong> (<code>200</code>), then click <strong>Run Escape &amp; Write Probes</strong> to test <code>../private/payroll.csv</code> path traversal and write escalation (<code>403</code>).</p>
+        </div>
+      </div>
+    </section>
+
     <section class="concept-grid" aria-label="Core architecture concepts">
       <article class="concept-card">
         <h2>1. The Problem</h2>
