@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Slice Capability Mesh — OPFS + Service Worker URL Capabilities</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <nav class="breadcrumb" aria-label="Primary essays and specifications">
+        <a href="https://aifoc.us/the-browser-is-the-sandbox/" target="_blank" rel="noopener noreferrer">aifoc.us / The Browser Is the Sandbox</a>
+        <span class="sep" aria-hidden="true">/</span>
+        <a href="https://aifoc.us/shipping-a-prompt/" target="_blank" rel="noopener noreferrer">Shipping a Prompt</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <a href="https://github.com/PaulKinlan/slice-capability-mesh" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system" target="_blank" rel="noopener noreferrer">OPFS Spec (MDN)</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API" target="_blank" rel="noopener noreferrer">Service Worker API (MDN)</a>
+      </nav>
+      <div class="status-pills" aria-live="polite">
+        <span id="sw-status-pill" class="pill pill-warn">SW: Registering…</span>
+        <span id="opfs-status-pill" class="pill pill-warn">OPFS: Checking…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <section class="hero" aria-labelledby="page-title">
+      <p class="kicker">Origin Capability Broker · OPFS + Service Worker FetchEvent</p>
+      <h1 id="page-title">Slice Capability Mesh</h1>
+      <p class="lede">
+        Mint least-privilege capability URLs (<code>/cap/:token/:path</code>) scoped to a single
+        Origin Private File System subdirectory, HTTP method mode, finite use counter, and TTL window—enforced locally in the browser by <code>public/sw.js</code>.
+      </p>
+    </section>
+
+    <section class="concept-grid" aria-label="Core architecture concepts">
+      <article class="concept-card">
+        <h2>1. The Problem</h2>
+        <p>
+          Browser storage APIs such as <code>localStorage</code>, <code>IndexedDB</code>, and root
+          <code>navigator.storage.getDirectory()</code> grant ambient whole-origin authority: any script running in the origin can read or overwrite sibling directories such as <code>private/</code>.
+        </p>
+      </article>
+      <article class="concept-card">
+        <h2>2. The Goal</h2>
+        <p>
+          Replace ambient origin storage access with explicit URL capabilities scoped to one subdirectory
+          (<code>workspace</code>, <code>shared</code>, or <code>private</code>), one method policy (<code>read-only</code> or <code>read-append</code>), an expiration timestamp, and a finite <code>maxUses</code> budget.
+        </p>
+      </article>
+      <article class="concept-card">
+        <h2>3. How It Works</h2>
+        <p>
+          The page seeds real OPFS directories via <code>navigator.storage.getDirectory()</code>. A module Service Worker intercepts <code>fetch("/cap/...")</code> locally, evaluates <code>cap-policy.js</code>, opens only the allowed directory handle, updates remaining uses, and emits <code>CAP_AUDIT</code> messages without transmitting file bytes over the network.
+        </p>
+      </article>
+    </section>
+
+    <figure class="diagram-card">
+      <svg viewBox="0 0 920 264" width="920" height="264" role="img" aria-labelledby="arch-title arch-desc">
+        <title id="arch-title">Slice Capability Mesh Architecture Diagram</title>
+        <desc id="arch-desc">
+          Page or sandbox frame sends fetch requests to /cap/token/path, intercepted locally by the Service Worker capability broker running cap-policy.js, which grants read or append access to workspace or shared OPFS slices while denying traversal into private OPFS directories.
+        </desc>
+
+        <!-- Client box -->
+        <rect x="16" y="42" width="188" height="92" rx="6" fill="#ffffff" stroke="#161614" stroke-width="1.5"/>
+        <text x="110" y="68" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#161614">Page / Sandbox Client</text>
+        <text x="110" y="90" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#57534e">fetch("/cap/&lt;tok&gt;/notes.md")</text>
+        <text x="110" y="110" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#57534e">No direct private/ handle</text>
+
+        <!-- Arrow Client -> SW -->
+        <line x1="204" y1="88" x2="274" y2="88" stroke="#0f766e" stroke-width="2"/>
+        <polygon points="274,83 284,88 274,93" fill="#0f766e"/>
+        <text x="244" y="78" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#0f766e">FetchEvent</text>
+
+        <!-- Service Worker Broker box -->
+        <rect x="286" y="20" width="296" height="136" rx="6" fill="#faf8f4" stroke="#0f766e" stroke-width="2"/>
+        <text x="434" y="45" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#0f766e">Service Worker Broker (public/sw.js)</text>
+        <text x="434" y="66" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">1. parseCapabilityUrl() rejects .. / %2e%2e / \</text>
+        <text x="434" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">2. check !revoked, now &lt; expiresAt, uses &lt; maxUses</text>
+        <text x="434" y="102" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">3. allowedDir segment boundary &amp; method mode</text>
+        <text x="434" y="120" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">4. increment uses + postMessage(CAP_AUDIT)</text>
+        <text x="434" y="142" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#57534e">Fallback evaluator runs identical cap-policy.js when SW inactive</text>
+
+        <!-- Arrow SW -> OPFS workspace/shared (ALLOW) -->
+        <line x1="582" y1="62" x2="660" y2="62" stroke="#166534" stroke-width="2"/>
+        <polygon points="660,57 670,62 660,67" fill="#166534"/>
+        <text x="626" y="52" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#166534">200 ALLOW</text>
+
+        <!-- OPFS Allowed Slice -->
+        <rect x="672" y="18" width="232" height="86" rx="6" fill="#dcfce7" stroke="#166534" stroke-width="1.5"/>
+        <text x="788" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#166534">OPFS Slice: workspace/ · shared/</text>
+        <text x="788" y="62" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">notes.md · draft.md · summary.txt</text>
+        <text x="788" y="82" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#166534">X-Cap-Slice · X-Cap-Mode · X-Cap-Remaining-Uses</text>
+
+        <!-- Arrow SW -> OPFS private (DENY) -->
+        <line x1="582" y1="126" x2="660" y2="148" stroke="#991b1b" stroke-width="1.8" stroke-dasharray="5 4"/>
+        <polygon points="658,143 670,150 656,153" fill="#991b1b"/>
+        <text x="626" y="128" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#991b1b">403/410 DENY</text>
+
+        <!-- OPFS Private Slice -->
+        <rect x="672" y="118" width="232" height="72" rx="6" fill="#fee2e2" stroke="#991b1b" stroke-width="1.5"/>
+        <text x="788" y="141" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#991b1b">OPFS Isolated: private/</text>
+        <text x="788" y="160" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">payroll.csv · api-keys.txt</text>
+        <text x="788" y="177" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#991b1b">Blocked on traversal &amp; write escalation</text>
+
+        <!-- Edge Worker bar at bottom -->
+        <rect x="16" y="206" width="888" height="46" rx="6" fill="#ffffff" stroke="#cfc8b8" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text x="460" y="226" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#161614">Cloudflare Edge Worker (src/worker.ts)</text>
+        <text x="460" y="242" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#57534e">Serves app + /api/default-files + /api/audit-echo · Returns 404 SW_NOT_CONTROLLING if /cap/* bypasses SW</text>
+      </svg>
+      <figcaption>
+        Capability evaluation runs inside the browser origin boundary. File payloads remain in local OPFS storage while optional audit metadata can echo to <code>POST /api/audit-echo</code>.
+      </figcaption>
+    </figure>
+
+    <section class="try-section" aria-labelledby="try-heading">
+      <div class="section-header">
+        <h2 id="try-heading">3 Things To Try</h2>
+        <span id="try-feedback" class="inline-status" aria-live="polite"></span>
+      </div>
+      <div class="try-grid">
+        <article class="try-card">
+          <h3>1. Seed OPFS &amp; Read Allowed Slice</h3>
+          <p>
+            Seeds <code>private/</code>, <code>workspace/</code>, and <code>shared/</code> from <code>/api/default-files</code>, mints a <code>read-only</code> token for <code>workspace</code> (5 uses, 300s TTL), and fetches <code>/cap/&lt;token&gt;/notes.md</code>.
+          </p>
+          <div class="try-actions">
+            <button type="button" id="try-step-1" class="primary-btn">Seed OPFS &amp; Mint /workspace Token</button>
+            <button type="button" id="try-step-1-fetch" class="secondary-btn">Fetch /cap/.../notes.md</button>
+          </div>
+        </article>
+
+        <article class="try-card">
+          <h3>2. Attempt Escape &amp; Write Escalation</h3>
+          <p>
+            Probes <code>../private/payroll.csv</code> traversal and a <code>POST</code> append request against the active <code>read-only</code> token. Both fail closed with <code>403</code> and appear in the Wire Audit Log.
+          </p>
+          <div class="try-actions">
+            <button type="button" id="try-step-2" class="primary-btn">Run Escape &amp; Write Probes</button>
+          </div>
+        </article>
+
+        <article class="try-card">
+          <h3>3. Revoke Token &amp; Re-Fetch</h3>
+          <p>
+            Marks the active capability token revoked in the Service Worker registry and immediately re-fetches <code>/cap/&lt;token&gt;/notes.md</code> to observe <code>410 TOKEN_REVOKED</code>.
+          </p>
+          <div class="try-actions">
+            <button type="button" id="try-step-3" class="primary-btn">Revoke Active Token &amp; Re-Fetch</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="workbench-grid" aria-label="Capability management and probe workbench">
+      <div class="workbench-col">
+        <article class="panel" aria-labelledby="opfs-heading">
+          <div class="panel-header">
+            <div>
+              <h2 id="opfs-heading">Seeded OPFS Directory Tree</h2>
+              <p class="panel-sub">Host-origin storage inspector (<code>navigator.storage.getDirectory()</code>)</p>
+            </div>
+            <div class="btn-group">
+              <button type="button" id="seed-opfs-btn" class="secondary-btn">Seed OPFS</button>
+              <button type="button" id="refresh-opfs-btn" class="secondary-btn">Refresh</button>
+            </div>
+          </div>
+          <div id="opfs-tree" class="opfs-tree" role="region" aria-label="OPFS directory contents"></div>
+          <div class="opfs-preview-wrap">
+            <div class="preview-bar">
+              <span id="opfs-preview-label" class="mono-label">Select a file above to inspect its OPFS contents</span>
+            </div>
+            <pre tabindex="0" class="code-view compact-pre"><code id="opfs-preview-code">OPFS preview appears here after seeding.</code></pre>
+          </div>
+        </article>
+
+        <article class="panel" aria-labelledby="mint-heading">
+          <div class="panel-header">
+            <div>
+              <h2 id="mint-heading">Mint Capability Token</h2>
+              <p class="panel-sub">Scope a bearer path prefix, HTTP method mode, use budget, and TTL</p>
+            </div>
+          </div>
+          <form id="mint-form" class="form-grid">
+            <div class="field">
+              <label for="mint-dir">Allowed Directory Slice</label>
+              <select id="mint-dir" name="allowedDir">
+                <option value="workspace" selected>workspace/ (task files)</option>
+                <option value="shared">shared/ (output summary)</option>
+                <option value="private">private/ (explicit override test only)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="mint-mode">Capability Mode</label>
+              <select id="mint-mode" name="mode">
+                <option value="read-only" selected>read-only (GET, HEAD)</option>
+                <option value="read-append">read-append (GET, HEAD, POST append)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="mint-max-uses">Max Uses</label>
+              <input id="mint-max-uses" name="maxUses" type="number" min="1" max="100" value="5" required>
+            </div>
+
+            <div class="field">
+              <label for="mint-ttl">TTL (seconds)</label>
+              <input id="mint-ttl" name="ttlSeconds" type="number" min="5" max="86400" value="300" required>
+            </div>
+
+            <div class="field">
+              <label for="mint-max-bytes">Per-Append Cap (bytes)</label>
+              <input id="mint-max-bytes" name="maxAppendBytes" type="number" min="16" max="65536" value="4096" required>
+            </div>
+
+            <div class="field">
+              <label for="mint-label">Token Label</label>
+              <input id="mint-label" name="label" type="text" maxlength="48" value="workspace-reader" placeholder="task-runner-1">
+            </div>
+
+            <div class="form-actions full-span">
+              <button type="submit" class="primary-btn">Mint Capability Token</button>
+            </div>
+          </form>
+        </article>
+
+        <article class="panel" aria-labelledby="tokens-heading">
+          <div class="panel-header">
+            <div>
+              <h2 id="tokens-heading">Active Capability Tokens</h2>
+              <p class="panel-sub">Synchronized with <code>public/sw.js</code> via <code>MessageChannel</code> + OPFS metadata</p>
+            </div>
+            <button type="button" id="clear-tokens-btn" class="secondary-btn">Clear Tokens</button>
+          </div>
+          <div class="table-wrap">
+            <table class="token-table">
+              <thead>
+                <tr>
+                  <th scope="col">Token</th>
+                  <th scope="col">Slice</th>
+                  <th scope="col">Mode</th>
+                  <th scope="col">Uses</th>
+                  <th scope="col">State / TTL</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="tokens-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+
+      <div class="workbench-col">
+        <article class="panel" aria-labelledby="probe-heading">
+          <div class="panel-header">
+            <div>
+              <h2 id="probe-heading">Capability Probe Console</h2>
+              <p class="panel-sub">Send real <code>fetch("/cap/...")</code> requests or evaluate directly via <code>cap-policy.js</code></p>
+            </div>
+          </div>
+
+          <form id="probe-form" class="form-grid">
+            <div class="field full-span">
+              <label for="probe-token">Capability Token</label>
+              <select id="probe-token" name="tokenId"></select>
+            </div>
+
+            <div class="field">
+              <label for="probe-method">HTTP Method</label>
+              <select id="probe-method" name="method">
+                <option value="GET" selected>GET (Read)</option>
+                <option value="HEAD">HEAD (Headers only)</option>
+                <option value="POST">POST (Append bytes)</option>
+                <option value="DELETE">DELETE (Disallowed test)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="probe-broker">Execution Path</label>
+              <select id="probe-broker" name="broker">
+                <option value="auto" selected>Auto (Service Worker if active)</option>
+                <option value="service-worker">Service Worker Fetch (/cap/...)</option>
+                <option value="policy-fallback">Policy Fallback (SW Inactive Path)</option>
+              </select>
+            </div>
+
+            <div class="field full-span">
+              <label for="probe-path">Relative Path inside Slice</label>
+              <input id="probe-path" name="relativePath" type="text" value="notes.md" autocomplete="off" required>
+              <div class="preset-row" role="group" aria-label="Quick probe path presets">
+                <button type="button" class="preset-btn" data-path="notes.md" data-method="GET">notes.md</button>
+                <button type="button" class="preset-btn" data-path="draft.md" data-method="GET">draft.md</button>
+                <button type="button" class="preset-btn" data-path="summary.txt" data-method="GET">summary.txt</button>
+                <button type="button" class="preset-btn" data-path="../private/payroll.csv" data-method="GET">../private/payroll.csv</button>
+                <button type="button" class="preset-btn" data-path="%2e%2e/private/payroll.csv" data-method="GET">%2e%2e/private/payroll.csv</button>
+                <button type="button" class="preset-btn" data-path="private/payroll.csv" data-method="GET">private/payroll.csv</button>
+                <button type="button" class="preset-btn" data-path="missing.md" data-method="GET">missing.md</button>
+              </div>
+            </div>
+
+            <div class="field full-span" id="probe-body-field">
+              <div class="label-row">
+                <label for="probe-body">POST Append Payload</label>
+                <span id="probe-byte-count" class="mono-label">0 bytes</span>
+              </div>
+              <textarea id="probe-body" name="body" rows="3">- Appended via capability probe.</textarea>
+            </div>
+
+            <div class="field full-span checkbox-field">
+              <label class="checkbox-label" for="echo-telemetry-toggle">
+                <input id="echo-telemetry-toggle" type="checkbox" checked>
+                <span>Echo decision metadata (no file content) to <code>POST /api/audit-echo</code></span>
+              </label>
+            </div>
+
+            <div class="form-actions full-span">
+              <button type="submit" class="primary-btn">Send Capability Probe</button>
+              <button type="button" id="probe-fallback-btn" class="secondary-btn">Evaluate Directly via Policy Module (SW Inactive Fallback)</button>
+            </div>
+          </form>
+
+          <div class="probe-result" aria-live="polite">
+            <div class="probe-result-bar">
+              <span id="probe-status-pill" class="pill pill-neutral">No probe sent yet</span>
+              <span id="probe-meta-label" class="mono-label">/cap/…</span>
+            </div>
+            <div id="probe-headers-grid" class="headers-grid"></div>
+            <pre tabindex="0" class="code-view compact-pre"><code id="probe-response-body">Run Step 1 or submit a probe to inspect HTTP headers and OPFS payload.</code></pre>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="inspector-section" aria-labelledby="inspector-heading">
+      <div class="section-header">
+        <h2 id="inspector-heading">Code &amp; HTTP Wire Inspector</h2>
+        <span id="edge-echo-pill" class="mono-label">Edge audit echo idle</span>
+      </div>
+
+      <div class="accordion-group">
+        <details class="inspector-details" name="wire" open>
+          <summary>1. Live Service Worker FetchEvent Intercepts &amp; Wire Headers</summary>
+          <div class="details-body">
+            <div class="inspector-toolbar">
+              <span id="wire-count-label" class="mono-label">0 audit events</span>
+              <div class="btn-group">
+                <button type="button" id="echo-latest-btn" class="secondary-btn">Echo Latest to /api/audit-echo</button>
+                <button type="button" id="clear-wire-btn" class="secondary-btn">Clear Audit Log</button>
+              </div>
+            </div>
+            <pre tabindex="0" class="code-view wire-pre"><code id="wire-audit-output">Waiting for capability fetch events on /cap/...</code></pre>
+          </div>
+        </details>
+
+        <details class="inspector-details" name="wire">
+          <summary>2. Active Policy Code (public/lib/cap-policy.js) &amp; Selected Token Record</summary>
+          <div class="details-body">
+            <div class="inspector-split">
+              <div>
+                <h3 class="sub-heading">Selected Token Record</h3>
+                <pre tabindex="0" class="code-view compact-pre"><code id="selected-token-json">No token selected.</code></pre>
+              </div>
+              <div>
+                <h3 class="sub-heading">Shared Pure Policy Module Source</h3>
+                <pre tabindex="0" class="code-view wire-pre"><code id="policy-source-code">Loading /lib/cap-policy.js…</code></pre>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <details class="inspector-details" name="wire">
+          <summary>3. Seeded OPFS Files &amp; Directory Manifest</summary>
+          <div class="details-body">
+            <div class="inspector-toolbar">
+              <span class="mono-label">Snapshot from navigator.storage.getDirectory()</span>
+              <button type="button" id="refresh-manifest-btn" class="secondary-btn">Refresh Manifest</button>
+            </div>
+            <pre tabindex="0" class="code-view wire-pre"><code id="opfs-manifest-code">Click "Seed OPFS" to populate directory handles.</code></pre>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>
+        Slice Capability Mesh · Local browser execution via OPFS and Service Worker <code>FetchEvent</code> ·
+        <a href="https://github.com/PaulKinlan/slice-capability-mesh" target="_blank" rel="noopener noreferrer">Source Repository</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
