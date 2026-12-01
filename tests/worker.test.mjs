@@ -177,4 +177,30 @@ describe("Cloudflare Edge Worker routes", () => {
     assert.equal(data.echo.code, "WRITE_ESCALATION_DENIED");
     assert.equal(data.echo.status, 403);
   });
+
+  it("renders a responsive HTML/CSS architecture diagram without overflowing SVG text", () => {
+    const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
+    const css = fs.readFileSync(path.join(root, "public/styles.css"), "utf8");
+    const match = html.match(/<figure class="diagram-card"[\s\S]*?<\/figure>/);
+    assert.ok(match, "Expected <figure class=\"diagram-card\" in public/index.html");
+    const figure = match[0];
+
+    for (const expected of [
+      "arch-origin-zone",
+      "arch-flow",
+      "arch-worker-bar",
+      "public/sw.js",
+      "opfs://vault/blob-&lt;hash&gt;.enc",
+      "private/",
+      "404 SW_NOT_CONTROLLING",
+    ]) {
+      assert.ok(figure.includes(expected), `Diagram missing ${expected}`);
+    }
+
+    assert.equal(/<text\b/i.test(figure), false, "Diagram must not use fixed-coordinate <text> inside <svg>");
+    assert.equal(/\sstyle=/i.test(figure), false, "Diagram must not use inline style attributes");
+    assert.match(css, /container:\s*arch-diagram\s*\/\s*inline-size/);
+    assert.match(css, /@container\s+arch-diagram\s*\(min-width:\s*880px\)/);
+    assert.equal(/\.diagram-card\s+svg\s*\{/.test(css), false, "styles.css must not stretch .diagram-card svg to 100%");
+  });
 });

@@ -385,60 +385,83 @@
       </article>
     </section>
 
-    <figure class="diagram-card">
-      <svg viewBox="0 0 920 264" width="920" height="264" role="img" aria-labelledby="arch-title arch-desc">
-        <title id="arch-title">Slice Capability Mesh Architecture Diagram</title>
-        <desc id="arch-desc">
-          Page or opaque sandbox frame sends fetch requests to /cap/token/path, intercepted locally by the Service Worker capability broker running cap-policy.js, which decrypts workspace or shared OPFS vault blobs with per-slice AES-256-GCM keys while denying traversal into private slices.
-        </desc>
+    <figure class="diagram-card" aria-labelledby="arch-title">
+      <div class="arch-head">
+        <span class="arch-kicker">Architecture</span>
+        <span id="arch-title" class="arch-heading">Browser-local capability mediation &amp; encrypted OPFS vault</span>
+      </div>
 
-        <!-- Client box -->
-        <rect x="16" y="42" width="188" height="92" rx="6" fill="#ffffff" stroke="#161614" stroke-width="1.5"/>
-        <text x="110" y="68" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#161614">Page / Sandbox Client</text>
-        <text x="110" y="90" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#57534e">fetch("/cap/&lt;tok&gt;/notes.md")</text>
-        <text x="110" y="110" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#57534e">No direct private/ handle</text>
+      <div class="arch-origin-zone">
+        <div class="arch-zone-label">Inside Browser Origin · File bytes never leave the device</div>
+        <div class="arch-flow">
+          <section class="arch-node arch-node-client" aria-label="Client caller">
+            <span class="arch-node-tag">Caller</span>
+            <h3 class="arch-node-title">Page or Sandbox Frame</h3>
+            <code class="arch-code-pill">fetch("/cap/&lt;tok&gt;/notes.md")</code>
+            <ul class="arch-bullets">
+              <li>Opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code> has no OPFS API access</li>
+              <li>No direct <code>private/</code> directory handle or slice key</li>
+            </ul>
+          </section>
 
-        <!-- Arrow Client -> SW -->
-        <line x1="204" y1="88" x2="274" y2="88" stroke="#0f766e" stroke-width="2"/>
-        <polygon points="274,83 284,88 274,93" fill="#0f766e"/>
-        <text x="244" y="78" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#0f766e">FetchEvent</text>
+          <div class="arch-connector" aria-hidden="true">
+            <span class="arch-edge-label">FetchEvent</span>
+            <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
 
-        <!-- Service Worker Broker box -->
-        <rect x="286" y="20" width="296" height="136" rx="6" fill="#faf8f4" stroke="#0f766e" stroke-width="2"/>
-        <text x="434" y="45" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#0f766e">Service Worker Broker (public/sw.js)</text>
-        <text x="434" y="66" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">1. parseCapabilityUrl() rejects .. / %2e%2e / \</text>
-        <text x="434" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">2. check !revoked, now &lt; expiresAt, uses &lt; maxUses</text>
-        <text x="434" y="102" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">3. allowedDir segment boundary &amp; method mode</text>
-        <text x="434" y="120" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">4. AES-256-GCM decrypt + postMessage(CAP_AUDIT)</text>
-        <text x="434" y="142" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#57534e">Fallback evaluator runs identical cap-policy.js when SW inactive</text>
+          <section class="arch-node arch-node-broker" aria-label="Service Worker Broker">
+            <span class="arch-node-tag">Local Policy Gate</span>
+            <h3 class="arch-node-title">Service Worker Broker <code class="arch-inline-file">public/sw.js</code></h3>
+            <ol class="arch-steps">
+              <li><code>parseCapabilityUrl()</code> rejects <code>..</code>, <code>%2e%2e</code>, and <code>\</code></li>
+              <li>Verify <code>!revoked</code>, <code>now &lt; expiresAt</code>, and <code>uses &lt; maxUses</code></li>
+              <li>Check <code>allowedDir</code> segment boundary and HTTP method mode</li>
+              <li>Decrypt with per-slice AES-256-GCM key and post <code>CAP_AUDIT</code></li>
+            </ol>
+            <p class="arch-footnote">Fallback evaluator runs identical <code>cap-policy.js</code> when the Service Worker is inactive.</p>
+          </section>
 
-        <!-- Arrow SW -> OPFS workspace/shared (ALLOW) -->
-        <line x1="582" y1="62" x2="660" y2="62" stroke="#166534" stroke-width="2"/>
-        <polygon points="660,57 670,62 660,67" fill="#166534"/>
-        <text x="626" y="52" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#166534">200 ALLOW</text>
+          <div class="arch-connector" aria-hidden="true">
+            <span class="arch-edge-label">Decision</span>
+            <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
 
-        <!-- OPFS Allowed Slice -->
-        <rect x="672" y="18" width="232" height="86" rx="6" fill="#dcfce7" stroke="#166534" stroke-width="1.5"/>
-        <text x="788" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#166534">OPFS Vault: workspace/ · shared/</text>
-        <text x="788" y="62" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">opfs://vault/blob-&lt;hash&gt;.enc</text>
-        <text x="788" y="82" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#166534">X-Cap-Slice · X-Cap-Mode · X-Cap-Remaining-Uses</text>
+          <div class="arch-outcomes" aria-label="OPFS vault outcomes">
+            <section class="arch-node arch-node-allow" aria-label="Allowed OPFS slice">
+              <span class="arch-status arch-status-allow">200 ALLOW</span>
+              <h3 class="arch-node-title">OPFS Vault: <code>workspace/</code> · <code>shared/</code></h3>
+              <code class="arch-code-pill arch-code-allow">opfs://vault/blob-&lt;hash&gt;.enc</code>
+              <div class="arch-chip-row" aria-label="Capability response headers">
+                <span class="arch-chip">X-Cap-Slice</span>
+                <span class="arch-chip">X-Cap-Mode</span>
+                <span class="arch-chip">X-Cap-Remaining-Uses</span>
+              </div>
+            </section>
 
-        <!-- Arrow SW -> OPFS private (DENY) -->
-        <line x1="582" y1="126" x2="660" y2="148" stroke="#991b1b" stroke-width="1.8" stroke-dasharray="5 4"/>
-        <polygon points="658,143 670,150 656,153" fill="#991b1b"/>
-        <text x="626" y="128" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#991b1b">403/410 DENY</text>
+            <section class="arch-node arch-node-deny" aria-label="Isolated private slice">
+              <span class="arch-status arch-status-deny">403 / 410 DENY</span>
+              <h3 class="arch-node-title">OPFS Isolated: <code>private/</code></h3>
+              <code class="arch-code-pill arch-code-deny">Separate AES-256-GCM key + salt</code>
+              <p class="arch-note">Blocked on path traversal, expired or revoked token, or cross-slice key mismatch.</p>
+            </section>
+          </div>
+        </div>
+      </div>
 
-        <!-- OPFS Private Slice -->
-        <rect x="672" y="118" width="232" height="72" rx="6" fill="#fee2e2" stroke="#991b1b" stroke-width="1.5"/>
-        <text x="788" y="141" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#991b1b">OPFS Isolated: private/</text>
-        <text x="788" y="160" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">Separate AES-256-GCM key + salt</text>
-        <text x="788" y="177" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#991b1b">Blocked on traversal &amp; key mismatch</text>
+      <section class="arch-worker-bar" aria-label="Cloudflare Edge Worker">
+        <div class="arch-worker-head">
+          <h3 class="arch-worker-title">Cloudflare Edge Worker <code class="arch-inline-file">src/worker.ts</code></h3>
+          <span class="arch-worker-badge">Network Edge</span>
+        </div>
+        <p class="arch-worker-desc">
+          Serves static app, <code>/sandbox-consumer</code>, <code>/api/default-files</code>, and optional <code>POST /api/audit-echo</code>. Returns <code>404 SW_NOT_CONTROLLING</code> if any <code>/cap/*</code> request bypasses the Service Worker.
+        </p>
+      </section>
 
-        <!-- Edge Worker bar at bottom -->
-        <rect x="16" y="206" width="888" height="46" rx="6" fill="#ffffff" stroke="#cfc8b8" stroke-width="1.5" stroke-dasharray="4 3"/>
-        <text x="460" y="226" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#161614">Cloudflare Edge Worker (src/worker.ts)</text>
-        <text x="460" y="242" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#57534e">Serves app + /sandbox-consumer + /api/default-files + /api/audit-echo · 404 SW_NOT_CONTROLLING if /cap/* bypasses SW</text>
-      </svg>
       <figcaption>
         Capability evaluation and AES-256-GCM encryption run inside the browser origin boundary. File payloads remain in local OPFS storage while optional audit metadata can echo to <code>POST /api/audit-echo</code>.
       </figcaption>
