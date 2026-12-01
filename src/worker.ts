@@ -351,6 +351,8 @@ export default {
       applySecurityHeaders(headers, false);
       if (
         pathname === "/sw.js" ||
+        pathname === "/app.js" ||
+        pathname === "/styles.css" ||
         pathname === "/lib/cap-policy.js" ||
         pathname === "/lib/vault-crypto.js" ||
         pathname === "/lib/syntax-highlight.js" ||
