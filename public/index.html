@@ -71,6 +71,7 @@
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/cap-policy.js" target="_blank" rel="noopener noreferrer">public/lib/cap-policy.js</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/vault-crypto.js" target="_blank" rel="noopener noreferrer">public/lib/vault-crypto.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/syntax-highlight.js" target="_blank" rel="noopener noreferrer">public/lib/syntax-highlight.js</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sandbox-consumer.js" target="_blank" rel="noopener noreferrer">public/sandbox-consumer.js</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sw.js" target="_blank" rel="noopener noreferrer">public/sw.js</a>
         </div>
@@ -78,7 +79,7 @@
       <div class="blueprint-compare">
         <div class="blueprint-col">
           <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code>// Ambient whole-origin authority: any same-origin code reads every slice
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Ambient whole-origin authority: any same-origin code reads every slice
 const payroll = localStorage.getItem("payroll_csv");
 const idb = indexedDB.open("app-store", 1);
 
@@ -89,7 +90,7 @@ const secretFile = await privateDir.getFileHandle("api-keys.txt");</code></pre>
         </div>
         <div class="blueprint-col">
           <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code>// Caller holds only a scoped /cap/&lt;token&gt;/ URL; no OPFS handle exposed
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Caller holds only a scoped /cap/&lt;token&gt;/ URL; no OPFS handle exposed
 const res = await fetch(`/cap/${sliceToken}/notes.md`, { method: "GET" });
 // Headers returned by public/sw.js:
 // X-Cap-Decision: ALLOW | DENY
@@ -103,7 +104,7 @@ await fetch(`/cap/${sliceToken}/../private/payroll.csv`, { method: "POST" });</c
       <details class="blueprint-details blueprint-setup" open>
         <summary>Complete Page Setup: Real Definition, HTML Markup &amp; Wiring</summary>
         <p class="blueprint-setup-note">End-to-end wiring from <code>public/index.html</code>, <code>public/lib/cap-policy.js</code>, <code>public/app.js</code>, and <code>public/sw.js</code>: the page seeds OPFS slices from <code>/api/default-files</code>, registers the module Service Worker at <code>/sw.js</code>, syncs capability token records over <code>MessageChannel</code>, and enforces slice bounds locally on every <code>fetch("/cap/...")</code>.</p>
-        <pre class="code-view blueprint-code" tabindex="0"><code>&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
 &lt;form id="mint-form"&gt;
   &lt;select id="mint-dir" name="allowedDir"&gt;&lt;option value="workspace"&gt;workspace/&lt;/option&gt;&lt;/select&gt;
   &lt;select id="mint-mode" name="mode"&gt;&lt;option value="read-only"&gt;read-only&lt;/option&gt;&lt;/select&gt;
@@ -145,7 +146,7 @@ await writeBytes(vaultDir, blobName, cipherEnvelope); // Zero plaintext dirs or 
       </details>
       <details class="blueprint-details">
         <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
-        <pre class="code-view blueprint-code" tabindex="0"><code>// public/sw.js — FetchEvent intercepts /cap/* locally before hitting origin
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// public/sw.js — FetchEvent intercepts /cap/* locally before hitting origin
 self.addEventListener("fetch", (event) =&gt; {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith("/cap/")) return;
@@ -321,7 +322,7 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
       <div class="attack-grid">
         <div class="attack-pane">
           <h3 class="sub-heading">Raw Disk Enumeration &amp; Cross-Slice Key Proof</h3>
-          <pre tabindex="0" class="code-view compact-pre"><code id="attack-lab-output">Click "Seed OPFS &amp; Mint /workspace Token", then test raw OPFS disk entries or cross-slice decryption mismatch above.</code></pre>
+          <pre tabindex="0" class="code-view compact-pre"><code id="attack-lab-output" data-lang="auto">Click "Seed OPFS &amp; Mint /workspace Token", then test raw OPFS disk entries or cross-slice decryption mismatch above.</code></pre>
         </div>
         <div class="attack-pane">
           <h3 class="sub-heading">Live Opaque-Origin Plugin (&lt;iframe sandbox="allow-scripts" src="/sandbox-consumer"&gt;)</h3>
@@ -348,7 +349,7 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
             <div class="preview-bar">
               <span id="opfs-preview-label" class="mono-label">Select a file above to inspect its OPFS contents</span>
             </div>
-            <pre tabindex="0" class="code-view compact-pre"><code id="opfs-preview-code">OPFS preview appears here after seeding.</code></pre>
+            <pre tabindex="0" class="code-view compact-pre"><code id="opfs-preview-code" data-lang="auto">OPFS preview appears here after seeding.</code></pre>
           </div>
         </article>
 
@@ -504,7 +505,7 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
               <span id="probe-meta-label" class="mono-label">/cap/…</span>
             </div>
             <div id="probe-headers-grid" class="headers-grid"></div>
-            <pre tabindex="0" class="code-view compact-pre"><code id="probe-response-body">Run Step 1 or submit a probe to inspect HTTP headers and OPFS payload.</code></pre>
+            <pre tabindex="0" class="code-view compact-pre"><code id="probe-response-body" data-lang="auto">Run Step 1 or submit a probe to inspect HTTP headers and OPFS payload.</code></pre>
           </div>
         </article>
       </div>
@@ -527,7 +528,7 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
                 <button type="button" id="clear-wire-btn" class="secondary-btn">Clear Audit Log</button>
               </div>
             </div>
-            <pre tabindex="0" class="code-view wire-pre"><code id="wire-audit-output">Waiting for capability fetch events on /cap/...</code></pre>
+            <pre tabindex="0" class="code-view wire-pre"><code id="wire-audit-output" data-lang="wire">Waiting for capability fetch events on /cap/...</code></pre>
           </div>
         </details>
 
@@ -537,11 +538,11 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
             <div class="inspector-split">
               <div>
                 <h3 class="sub-heading">Selected Token Record</h3>
-                <pre tabindex="0" class="code-view compact-pre"><code id="selected-token-json">No token selected.</code></pre>
+                <pre tabindex="0" class="code-view compact-pre"><code id="selected-token-json" data-lang="json">No token selected.</code></pre>
               </div>
               <div>
                 <h3 class="sub-heading">Shared Pure Policy Module Source</h3>
-                <pre tabindex="0" class="code-view wire-pre"><code id="policy-source-code">Loading /lib/cap-policy.js…</code></pre>
+                <pre tabindex="0" class="code-view wire-pre"><code id="policy-source-code" data-lang="js">Loading /lib/cap-policy.js…</code></pre>
               </div>
             </div>
           </div>
@@ -554,7 +555,7 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
               <span class="mono-label">Snapshot from navigator.storage.getDirectory()</span>
               <button type="button" id="refresh-manifest-btn" class="secondary-btn">Refresh Manifest</button>
             </div>
-            <pre tabindex="0" class="code-view wire-pre"><code id="opfs-manifest-code">Click "Seed OPFS" to populate directory handles.</code></pre>
+            <pre tabindex="0" class="code-view wire-pre"><code id="opfs-manifest-code" data-lang="json">Click "Seed OPFS" to populate directory handles.</code></pre>
           </div>
         </details>
       </div>

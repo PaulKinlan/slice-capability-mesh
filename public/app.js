@@ -15,6 +15,11 @@ import {
   encryptSliceBytes,
   decryptSliceBytes,
 } from "/lib/vault-crypto.js";
+import { highlightElement } from "/lib/syntax-highlight.js";
+
+function setHighlightedCode(codeEl, text, lang = "auto") {
+  highlightElement(codeEl, text, lang);
+}
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
@@ -100,7 +105,7 @@ const dom = {
 };
 
 /**
- * Create a DOM element safely without innerHTML.
+ * Create a DOM element safely via document.createElement and text nodes.
  */
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -559,8 +564,11 @@ function recordAuditEntry(entry) {
 function renderWireLog() {
   dom.wireCountLabel.textContent = `${state.auditLog.length} audit event${state.auditLog.length === 1 ? "" : "s"}`;
   if (state.auditLog.length === 0) {
-    dom.wireAuditOutput.textContent =
-      "Waiting for capability fetch events on /cap/...";
+    setHighlightedCode(
+      dom.wireAuditOutput,
+      "Waiting for capability fetch events on /cap/...",
+      "wire"
+    );
     return;
   }
 
@@ -577,13 +585,17 @@ function renderWireLog() {
       .join("\n");
   });
 
-  dom.wireAuditOutput.textContent = blocks.join("\n\n");
+  setHighlightedCode(dom.wireAuditOutput, blocks.join("\n\n"), "wire");
 }
 
 function renderSelectedTokenJson() {
   const selected = state.tokens.find((t) => t.id === state.selectedTokenId);
   if (!selected) {
-    dom.selectedTokenJson.textContent = "No capability token selected.";
+    setHighlightedCode(
+      dom.selectedTokenJson,
+      "No capability token selected.",
+      "plain"
+    );
     return;
   }
   const nowMs = Date.now();
@@ -591,15 +603,19 @@ function renderSelectedTokenJson() {
     0,
     Math.ceil((selected.expiresAt - nowMs) / 1000)
   );
-  dom.selectedTokenJson.textContent = JSON.stringify(
-    {
-      ...selected,
-      remainingUses: Math.max(0, selected.maxUses - selected.uses),
-      remainingTtlSeconds: remainingSec,
-      sampleUrl: `/cap/${selected.id}/notes.md`,
-    },
-    null,
-    2
+  setHighlightedCode(
+    dom.selectedTokenJson,
+    JSON.stringify(
+      {
+        ...selected,
+        remainingUses: Math.max(0, selected.maxUses - selected.uses),
+        remainingTtlSeconds: remainingSec,
+        sampleUrl: `/cap/${selected.id}/notes.md`,
+      },
+      null,
+      2
+    ),
+    "json"
   );
 }
 
@@ -680,8 +696,11 @@ async function refreshOpfsViews() {
   dom.opfsTree.replaceChildren(...cards);
 
   if (totalFiles === 0) {
-    dom.opfsManifestCode.textContent =
-      "No files present in OPFS yet. Click \"Seed OPFS\" to populate default fixtures.";
+    setHighlightedCode(
+      dom.opfsManifestCode,
+      "No files present in OPFS yet. Click \"Seed OPFS\" to populate default fixtures.",
+      "plain"
+    );
   } else {
     const manifestObj = {};
     for (const dirName of dirNames) {
@@ -693,7 +712,11 @@ async function refreshOpfsViews() {
         content: f.content,
       }));
     }
-    dom.opfsManifestCode.textContent = JSON.stringify(manifestObj, null, 2);
+    setHighlightedCode(
+      dom.opfsManifestCode,
+      JSON.stringify(manifestObj, null, 2),
+      "json"
+    );
   }
 
   if (state.selectedPreviewPath) {
@@ -701,7 +724,7 @@ async function refreshOpfsViews() {
     const pName = rest.join("/");
     const match = (snapshot[pDir] || []).find((f) => f.name === pName);
     if (match) {
-      dom.opfsPreviewCode.textContent = match.content;
+      setHighlightedCode(dom.opfsPreviewCode, match.content, "auto");
       dom.opfsPreviewLabel.textContent = `OPFS host preview: ${match.path} (${match.size} bytes)`;
     }
   }
@@ -711,7 +734,7 @@ function previewOpfsFile(dirName, fileName, content) {
   state.selectedPreviewPath = `${dirName}/${fileName}`;
   const bytes = TEXT_ENCODER.encode(content).byteLength;
   dom.opfsPreviewLabel.textContent = `OPFS host preview: ${state.selectedPreviewPath} (${bytes} bytes)`;
-  dom.opfsPreviewCode.textContent = content;
+  setHighlightedCode(dom.opfsPreviewCode, content, "auto");
   void refreshOpfsViews();
 }
 
@@ -768,7 +791,7 @@ async function seedOpfsFromServer() {
     if (notes) {
       state.selectedPreviewPath = notes.path;
       dom.opfsPreviewLabel.textContent = `OPFS logical preview: ${notes.path} (${TEXT_ENCODER.encode(notes.content).byteLength} bytes)`;
-      dom.opfsPreviewCode.textContent = notes.content;
+      setHighlightedCode(dom.opfsPreviewCode, notes.content, "auto");
     }
   }
 
@@ -1029,7 +1052,7 @@ function renderProbeResult({
     );
   }
 
-  dom.probeResponseBody.textContent = bodyText;
+  setHighlightedCode(dom.probeResponseBody, bodyText, "auto");
 }
 
 async function evaluateDirectlyViaPolicyFallback({
@@ -1392,9 +1415,13 @@ async function loadPolicySourcePreview() {
   try {
     const response = await fetch("/lib/cap-policy.js", { cache: "no-cache" });
     if (!response.ok) return;
-    dom.policySourceCode.textContent = await response.text();
+    setHighlightedCode(dom.policySourceCode, await response.text(), "js");
   } catch {
-    dom.policySourceCode.textContent = "Unable to load /lib/cap-policy.js source.";
+    setHighlightedCode(
+      dom.policySourceCode,
+      "Unable to load /lib/cap-policy.js source.",
+      "plain"
+    );
   }
 }
 
@@ -1409,8 +1436,11 @@ function runSafeAction(fn) {
 
 async function enumerateRawOpfsFromPage() {
   if (!state.opfsAvailable || !navigator.storage?.getDirectory) {
-    dom.attackLabOutput.textContent =
-      "navigator.storage.getDirectory() is unavailable in this browser context.";
+    setHighlightedCode(
+      dom.attackLabOutput,
+      "navigator.storage.getDirectory() is unavailable in this browser context.",
+      "plain"
+    );
     return;
   }
   if (state.vaultManifest.length === 0) {
@@ -1445,12 +1475,16 @@ async function enumerateRawOpfsFromPage() {
   if (topDirCount === 0) {
     lines.push("(OPFS root is empty — click Seed OPFS first.)");
   }
-  dom.attackLabOutput.textContent = lines.join("\n");
+  setHighlightedCode(dom.attackLabOutput, lines.join("\n"), "wire");
 }
 
 async function runOpaqueSandboxConsumer() {
   if (!dom.sandboxFrame?.contentWindow) {
-    dom.attackLabOutput.textContent = "Opaque sandbox iframe is not mounted.";
+    setHighlightedCode(
+      dom.attackLabOutput,
+      "Opaque sandbox iframe is not mounted.",
+      "plain"
+    );
     return;
   }
   if (state.vaultManifest.length === 0) {
@@ -1528,10 +1562,18 @@ async function runOpaqueSandboxConsumer() {
 
   const report = await reportPromise;
   if (!report) {
-    dom.attackLabOutput.textContent = "Timed out waiting for opaque sandbox iframe response.";
+    setHighlightedCode(
+      dom.attackLabOutput,
+      "Timed out waiting for opaque sandbox iframe response.",
+      "plain"
+    );
     return;
   }
-  dom.attackLabOutput.textContent = JSON.stringify(report, null, 2);
+  setHighlightedCode(
+    dom.attackLabOutput,
+    JSON.stringify(report, null, 2),
+    "json"
+  );
   dom.tryFeedback.textContent = `Opaque sandbox (${report.iframeOrigin}): direct OPFS -> ${report.opfsProbe?.errorName || "blocked"}; cap notes.md -> ${report.allowedRead?.status}; traversal -> ${report.escapeProbe?.status}`;
 }
 
@@ -1568,10 +1610,14 @@ async function testCrossSliceKeyMismatch() {
       }
     }
   }
-  dom.attackLabOutput.textContent = JSON.stringify(
-    res || { error: "Encrypted OPFS vault unavailable in this context." },
-    null,
-    2
+  setHighlightedCode(
+    dom.attackLabOutput,
+    JSON.stringify(
+      res || { error: "Encrypted OPFS vault unavailable in this context." },
+      null,
+      2
+    ),
+    "json"
   );
   if (res?.rejectedAsExpected) {
     dom.tryFeedback.textContent = `Cross-slice decrypt of ${res.blobId} with workspace key failed cleanly (${res.errorName}).`;
@@ -1779,6 +1825,9 @@ function wireEventListeners() {
 }
 
 async function init() {
+  document.querySelectorAll(".blueprint-code code").forEach((codeEl) => {
+    highlightElement(codeEl, undefined, codeEl.dataset?.lang || "js");
+  });
   attachServiceWorkerListeners();
   wireEventListeners();
   updateBodyFieldVisibility();

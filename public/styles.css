@@ -1074,3 +1074,15 @@
     grid-template-columns: 1fr;
   }
 }
+
+.hl-kw { color: #c084fc; font-weight: 500; }
+.hl-str { color: #86efac; }
+.hl-cm { color: #a1a1aa; font-style: italic; }
+.hl-num { color: #fdba74; }
+.hl-fn { color: #7dd3fc; }
+.hl-tag { color: #f9a8d4; }
+.hl-attr { color: #fde047; }
+.hl-key { color: #93c5fd; }
+.hl-hdr { color: #5eead4; font-weight: 500; }
+.hl-ok { color: #4ade80; font-weight: 600; }
+.hl-deny { color: #fca5a5; font-weight: 600; }

@@ -353,6 +353,7 @@ export default {
         pathname === "/sw.js" ||
         pathname === "/lib/cap-policy.js" ||
         pathname === "/lib/vault-crypto.js" ||
+        pathname === "/lib/syntax-highlight.js" ||
         pathname === "/sandbox-consumer.js"
       ) {
         headers.set("Cache-Control", "no-cache");
