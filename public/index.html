@@ -359,6 +359,73 @@
       </div>
     </section>
 
+    <section class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
+      <div class="blueprint-header">
+        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
+        <h2>What You Actually Write With This Pattern</h2>
+        <p class="blueprint-intro">Replacing origin-wide ambient storage globals with capability URLs (<code>/cap/&lt;token&gt;/&lt;path&gt;</code>) mediated locally by a Service Worker over isolated Origin Private File System directory handles.</p>
+      </div>
+      <div class="blueprint-compare">
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Ambient whole-origin authority: any same-origin code reads every slice
+const payroll = localStorage.getItem("payroll_csv");
+const idb = indexedDB.open("app-store", 1);
+
+// Passing OPFS root directory exposes sibling private directories:
+const root = await navigator.storage.getDirectory();
+const privateDir = await root.getDirectoryHandle("private");
+const secretFile = await privateDir.getFileHandle("api-keys.txt");</code></pre>
+        </div>
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Caller holds only a scoped /cap/&lt;token&gt;/ URL; no OPFS handle exposed
+const res = await fetch(`/cap/${sliceToken}/notes.md`, { method: "GET" });
+// Headers returned by public/sw.js:
+// X-Cap-Decision: ALLOW | DENY
+// X-Cap-Slice: workspace
+// X-Cap-Remaining-Uses: 4
+
+// Traversal or write escalation returns 403 before opening private/:
+await fetch(`/cap/${sliceToken}/../private/payroll.csv`, { method: "POST" });</code></pre>
+        </div>
+      </div>
+      <details class="blueprint-details" open>
+        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code>// public/sw.js — FetchEvent intercepts /cap/* locally before hitting origin
+self.addEventListener("fetch", (event) =&gt; {
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || !url.pathname.startsWith("/cap/")) return;
+  event.respondWith(handleCapabilityFetch(event.request));
+});
+
+// public/sw.js + public/lib/cap-policy.js — traversal check, use budget &amp; OPFS handle
+const parsed = parseCapabilityUrl(request.url);
+const decision = evaluateCapabilityRequest({
+  tokenRecord, method, relativePath: parsed.relativePath,
+  bodyBytes: bodyBytes.byteLength, nowMs: Date.now(),
+});
+tokenRecord.uses += 1;
+await persistRegistryToOpfs();
+const root = await self.navigator.storage.getDirectory();
+const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/"), ...decision.segments.slice(0, -1)]);</code></pre>
+      </details>
+      <div class="blueprint-shifts">
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What disappears</span>
+          <p>Direct <code>localStorage</code>, <code>IndexedDB</code>, and root <code>navigator.storage.getDirectory()</code> access inside embedded tasks or untrusted slices.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What becomes explicit</span>
+          <p>Directory slice bounds (<code>allowedDir</code>), method mode (<code>read-only</code> vs. <code>read-append</code>), finite <code>maxUses</code> budgets, TTLs, and <code>parseCapabilityUrl()</code> traversal guards.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">Platform gaps remaining</span>
+          <p>Browsers expose no native unforgeable directory-scoped capability handles across same-origin workers without Service Worker mediation, and uncontrolled tabs hit the Edge Worker directly (<code>404 SW_NOT_CONTROLLING</code>).</p>
+        </div>
+      </div>
+    </section>
+
     <section class="inspector-section" aria-labelledby="inspector-heading">
       <div class="section-header">
         <h2 id="inspector-heading">Code &amp; HTTP Wire Inspector</h2>
