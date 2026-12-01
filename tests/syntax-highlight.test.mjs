@@ -91,14 +91,27 @@ describe("CSP-safe syntax highlighter", () => {
     assert.ok(tokens.some((t) => t.type === "num" && t.value.startsWith("4a 19")));
   });
 
-  it("keeps syntax highlighter and app client free of unsafe HTML injection sinks", () => {
-    const hlSrc = fs.readFileSync(
-      path.join(root, "public/lib/syntax-highlight.js"),
-      "utf8"
-    );
-    const appSrc = fs.readFileSync(path.join(root, "public/app.js"), "utf8");
-    const sinkRe = /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/;
-    assert.equal(sinkRe.test(hlSrc), false);
-    assert.equal(sinkRe.test(appSrc), false);
+  it("keeps public client code and index.html free of unsafe HTML/script sinks and inline handlers", () => {
+    const files = [
+      "public/index.html",
+      "public/app.js",
+      "public/sw.js",
+      "public/sandbox-consumer.js",
+      "public/lib/syntax-highlight.js",
+      "public/lib/cap-policy.js",
+      "public/lib/vault-crypto.js",
+    ];
+    const sinkRe =
+      /\b(innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|srcdoc|createContextualFragment|document\.write)\b|\beval\s*\(|\bnew\s+Function\b/;
+    for (const rel of files) {
+      const src = fs.readFileSync(path.join(root, rel), "utf8");
+      assert.equal(sinkRe.test(src), false, `Unsafe sink found in ${rel}`);
+    }
+
+    const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
+    const scriptTags = html.match(/<script\b[^>]*>/gi) || [];
+    assert.equal(scriptTags.length, 1);
+    assert.match(scriptTags[0], /src="\/app\.js"/);
+    assert.equal(/\s+on[a-z]+\s*=/i.test(html), false, "Found inline on*= handler in index.html");
   });
 });

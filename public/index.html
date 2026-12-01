@@ -7,16 +7,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
-  <link rel="stylesheet" href="/styles.css?v=2">
+  <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
       <nav class="breadcrumb" aria-label="Primary essays and specifications">
-        <a href="https://aifoc.us/the-browser-is-the-sandbox/" target="_blank" rel="noopener noreferrer">aifoc.us / The Browser Is the Sandbox</a>
+        <a href="https://aifoc.us/my-chrome-extensions-are-just-prompts/" target="_blank" rel="noopener noreferrer">aifoc.us / Extensions as Prompts</a>
         <span class="sep" aria-hidden="true">/</span>
-        <a href="https://aifoc.us/shipping-a-prompt/" target="_blank" rel="noopener noreferrer">Shipping a Prompt</a>
+        <a href="https://aifoc.us/on-device/" target="_blank" rel="noopener noreferrer">On-Device Trust Model</a>
         <span class="sep" aria-hidden="true">·</span>
         <a href="https://github.com/PaulKinlan/slice-capability-mesh" target="_blank" rel="noopener noreferrer">GitHub</a>
         <span class="sep" aria-hidden="true">·</span>
@@ -36,232 +36,33 @@
       <p class="kicker">Origin Capability Broker · OPFS + Service Worker FetchEvent</p>
       <h1 id="page-title">Slice Capability Mesh</h1>
       <p class="lede">
-        Mint least-privilege capability URLs (<code>/cap/:token/:path</code>) scoped to a single
-        Origin Private File System subdirectory, HTTP method mode, finite use counter, and TTL window—enforced locally in the browser by <code>public/sw.js</code>.
+        <strong>Problem &amp; Hypothesis:</strong> Granting scripts ambient origin storage (<code>localStorage</code>, <code>IndexedDB</code>, or root OPFS) exposes sibling private folders. A Service Worker <code>/cap/&lt;token&gt;/&lt;path&gt;</code> broker keeps storage scoped per task <em>only</em> when untrusted consumers run in opaque origins and OPFS blobs are encrypted per slice behind salted hashed names.
       </p>
     </section>
 
-    <section class="why-callout" aria-label="Why this lab exists and what it is useful for">
+    <section class="why-callout" aria-label="Falsifiable hypothesis signals and starting steps">
       <div class="why-callout-grid">
         <div class="why-callout-item">
-          <span class="why-label">Why this exists</span>
-          <p>Granting a page or tool access to browser storage normally exposes an entire site's <code>localStorage</code> or <code>IndexedDB</code>, making folder-level least privilege hard to enforce.</p>
+          <span class="why-label">Confirm signal</span>
+          <p>Opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code> throws <code>SecurityError</code> on <code>navigator.storage.getDirectory()</code>, page disk enumeration shows only <code>blob-&lt;hash&gt;.enc</code> envelopes, and cross-slice decryption rejects with <code>OperationError</code>.</p>
         </div>
         <div class="why-callout-item">
-          <span class="why-label">What it is good for</span>
-          <p>Minting narrow, revocable <code>/cap/&lt;token&gt;/...</code> URLs over specific Origin Private File System (OPFS) directories via a Service Worker, without leaking sibling private directories.</p>
+          <span class="why-label">Falsify signal</span>
+          <p>Any same-origin script can reconstruct slice contents or enumerate plaintext directory names directly from <code>navigator.storage.getDirectory()</code> without holding the non-extractable slice key.</p>
         </div>
         <div class="why-callout-item">
           <span class="why-label">What to try first</span>
-          <p>Click <strong>Seed OPFS &amp; Mint /workspace Token</strong> and <strong>Fetch /cap/.../notes.md</strong> (<code>200</code>), then click <strong>Run Escape &amp; Write Probes</strong> to test <code>../private/payroll.csv</code> path traversal and write escalation (<code>403</code>).</p>
+          <p>Click <strong>Seed OPFS &amp; Mint /workspace Token</strong> and <strong>Fetch /cap/.../notes.md</strong> (<code>200</code>), then run <strong>Escape &amp; Write Probes</strong> (<code>403</code>) and the <strong>Attack Lab</strong> below.</p>
         </div>
       </div>
     </section>
+
     <nav class="lab-jump-bar" aria-label="Quick section navigation">
-      <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; Code &amp; Page Setup</a>
-      <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Skip to Live Interactive Demo</a>
+      <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Live Interactive Demo</a>
+      <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; How This Is Set Up</a>
     </nav>
-    <section id="developer-code" class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
-      <div class="blueprint-header">
-        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
-        <h2>What You Actually Write With This Pattern</h2>
-        <p class="blueprint-intro">Replacing origin-wide ambient storage globals with capability URLs (<code>/cap/&lt;token&gt;/&lt;path&gt;</code>) mediated locally by a Service Worker over isolated Origin Private File System directory handles.</p>
-        <div class="blueprint-files" aria-label="Real implementation source files">
-          <span class="blueprint-files-label">Real source files:</span>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/cap-policy.js" target="_blank" rel="noopener noreferrer">public/lib/cap-policy.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/vault-crypto.js" target="_blank" rel="noopener noreferrer">public/lib/vault-crypto.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/syntax-highlight.js" target="_blank" rel="noopener noreferrer">public/lib/syntax-highlight.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sandbox-consumer.js" target="_blank" rel="noopener noreferrer">public/sandbox-consumer.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sw.js" target="_blank" rel="noopener noreferrer">public/sw.js</a>
-        </div>
-      </div>
-      <div class="blueprint-compare">
-        <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Ambient whole-origin authority: any same-origin code reads every slice
-const payroll = localStorage.getItem("payroll_csv");
-const idb = indexedDB.open("app-store", 1);
 
-// Passing OPFS root directory exposes sibling private directories:
-const root = await navigator.storage.getDirectory();
-const privateDir = await root.getDirectoryHandle("private");
-const secretFile = await privateDir.getFileHandle("api-keys.txt");</code></pre>
-        </div>
-        <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Caller holds only a scoped /cap/&lt;token&gt;/ URL; no OPFS handle exposed
-const res = await fetch(`/cap/${sliceToken}/notes.md`, { method: "GET" });
-// Headers returned by public/sw.js:
-// X-Cap-Decision: ALLOW | DENY
-// X-Cap-Slice: workspace
-// X-Cap-Remaining-Uses: 4
-
-// Traversal or write escalation returns 403 before opening private/:
-await fetch(`/cap/${sliceToken}/../private/payroll.csv`, { method: "POST" });</code></pre>
-        </div>
-      </div>
-      <details class="blueprint-details blueprint-setup" open>
-        <summary>Complete Page Setup: Real Definition, HTML Markup &amp; Wiring</summary>
-        <p class="blueprint-setup-note">End-to-end wiring from <code>public/index.html</code>, <code>public/lib/cap-policy.js</code>, <code>public/app.js</code>, and <code>public/sw.js</code>: the page seeds OPFS slices from <code>/api/default-files</code>, registers the module Service Worker at <code>/sw.js</code>, syncs capability token records over <code>MessageChannel</code>, and enforces slice bounds locally on every <code>fetch("/cap/...")</code>.</p>
-        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
-&lt;form id="mint-form"&gt;
-  &lt;select id="mint-dir" name="allowedDir"&gt;&lt;option value="workspace"&gt;workspace/&lt;/option&gt;&lt;/select&gt;
-  &lt;select id="mint-mode" name="mode"&gt;&lt;option value="read-only"&gt;read-only&lt;/option&gt;&lt;/select&gt;
-  &lt;input id="mint-max-uses" name="maxUses" type="number" value="5"&gt;
-  &lt;input id="mint-ttl" name="ttlSeconds" type="number" value="300"&gt;
-&lt;/form&gt;
-&lt;form id="probe-form"&gt;&lt;select id="probe-token"&gt;&lt;/select&gt;&lt;input id="probe-path" value="notes.md"&gt;&lt;/form&gt;
-&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
-
-// 2. Concrete Capability Token Record &amp; Policy Constants (public/app.js &amp; public/lib/cap-policy.js)
-export const CAPABILITY_MODES = Object.freeze(["read-only", "read-append"]);
-export const DEFAULT_SLICES = Object.freeze(["workspace", "shared", "private"]);
-export const DEFAULT_MAX_APPEND_BYTES = 4096;
-const tokenRecord = {
-  id: generateSecureTokenId(),
-  label: String(label || "").trim() || `${dirValidation.slice}-${mode}`,
-  allowedDir: dirValidation.slice,
-  mode: mode === "read-append" ? "read-append" : "read-only",
-  createdAt: now,
-  expiresAt: now + Math.max(5, Number(ttlSeconds) || 300) * 1000,
-  maxUses: Math.max(1, Math.min(100, Math.floor(Number(maxUses) || 5))),
-  uses: 0,
-  revoked: false,
-  maxAppendBytes: Math.max(16, Math.min(65536, Math.floor(Number(maxAppendBytes) || DEFAULT_MAX_APPEND_BYTES))),
-};
-
-// 3. Encrypted OPFS Vault Seeding &amp; Opaque Sandbox Wiring (public/app.js, public/sw.js, public/sandbox-consumer.js)
-const payload = await (await fetch("/api/default-files")).json();
-await navigator.serviceWorker.register("/sw.js", { type: "module", scope: "/" });
-// public/sw.js generates non-extractable per-slice AES-256-GCM keys and salted SHA-256 blob IDs:
-const blobName = await deriveOpaqueBlobName(sliceSaltHex, file.path); // e.g. "blob-9a4e...enc"
-const cipherEnvelope = await encryptSliceBytes(sliceKey, encode(file.content), file.path);
-const vaultDir = await (await navigator.storage.getDirectory()).getDirectoryHandle("vault", { create: true });
-await writeBytes(vaultDir, blobName, cipherEnvelope); // Zero plaintext dirs or filenames on OPFS disk
-
-// Untrusted UI runs in &lt;iframe sandbox="allow-scripts" src="/sandbox-consumer"&gt; (origin = "null"):
-// Calling navigator.storage.getDirectory() inside that frame throws SecurityError;
-// Reads cross a transferred MessageChannel port to fetch("/cap/&lt;token&gt;/notes.md") via sw.js.</code></pre>
-      </details>
-      <details class="blueprint-details">
-        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
-        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// public/sw.js — FetchEvent intercepts /cap/* locally before hitting origin
-self.addEventListener("fetch", (event) =&gt; {
-  const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || !url.pathname.startsWith("/cap/")) return;
-  event.respondWith(handleCapabilityFetch(event.request));
-});
-
-// public/sw.js + public/lib/cap-policy.js — traversal check, use budget &amp; OPFS handle
-const parsed = parseCapabilityUrl(request.url);
-const decision = evaluateCapabilityRequest({
-  tokenRecord, method, relativePath: parsed.relativePath,
-  bodyBytes: bodyBytes.byteLength, nowMs: Date.now(),
-});
-tokenRecord.uses += 1;
-await persistRegistryToOpfs();
-const root = await self.navigator.storage.getDirectory();
-const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/"), ...decision.segments.slice(0, -1)]);</code></pre>
-      </details>
-      <div class="blueprint-shifts">
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">What disappears</span>
-          <p>Direct <code>localStorage</code>, <code>IndexedDB</code>, and root <code>navigator.storage.getDirectory()</code> access inside embedded tasks or untrusted slices.</p>
-        </div>
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">What becomes explicit</span>
-          <p>Directory slice bounds (<code>allowedDir</code>), method mode (<code>read-only</code> vs. <code>read-append</code>), finite <code>maxUses</code> budgets, TTLs, and <code>parseCapabilityUrl()</code> traversal guards.</p>
-        </div>
-        <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">Platform gaps remaining</span>
-          <p>Same-origin pages share one OPFS root, so hiding paths behind a Service Worker requires <strong>origin isolation</strong> (opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code>) to block <code>navigator.storage.getDirectory()</code> plus <strong>per-slice AES-256-GCM encryption &amp; salted hashed filenames</strong> inside <code>opfs://vault/</code> until browsers ship Service-Worker-private storage buckets.</p>
-        </div>
-      </div>
-    </section>
     <div id="live-demo" class="live-demo-anchor" tabindex="-1"></div>
-
-    <section class="concept-grid" aria-label="Core architecture concepts">
-      <article class="concept-card">
-        <h2>1. The Problem</h2>
-        <p>
-          Browser storage APIs such as <code>localStorage</code>, <code>IndexedDB</code>, and root
-          <code>navigator.storage.getDirectory()</code> grant ambient whole-origin authority: any script running in the origin can read or overwrite sibling directories such as <code>private/</code>.
-        </p>
-      </article>
-      <article class="concept-card">
-        <h2>2. The Goal</h2>
-        <p>
-          Replace ambient origin storage access with explicit URL capabilities scoped to one subdirectory
-          (<code>workspace</code>, <code>shared</code>, or <code>private</code>), one method policy (<code>read-only</code> or <code>read-append</code>), an expiration timestamp, and a finite <code>maxUses</code> budget.
-        </p>
-      </article>
-      <article class="concept-card">
-        <h2>3. How It Works</h2>
-        <p>
-          The page seeds real OPFS directories via <code>navigator.storage.getDirectory()</code>. A module Service Worker intercepts <code>fetch("/cap/...")</code> locally, evaluates <code>cap-policy.js</code>, opens only the allowed directory handle, updates remaining uses, and emits <code>CAP_AUDIT</code> messages without transmitting file bytes over the network.
-        </p>
-      </article>
-    </section>
-
-    <figure class="diagram-card">
-      <svg viewBox="0 0 920 264" width="920" height="264" role="img" aria-labelledby="arch-title arch-desc">
-        <title id="arch-title">Slice Capability Mesh Architecture Diagram</title>
-        <desc id="arch-desc">
-          Page or sandbox frame sends fetch requests to /cap/token/path, intercepted locally by the Service Worker capability broker running cap-policy.js, which grants read or append access to workspace or shared OPFS slices while denying traversal into private OPFS directories.
-        </desc>
-
-        <!-- Client box -->
-        <rect x="16" y="42" width="188" height="92" rx="6" fill="#ffffff" stroke="#161614" stroke-width="1.5"/>
-        <text x="110" y="68" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#161614">Page / Sandbox Client</text>
-        <text x="110" y="90" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#57534e">fetch("/cap/&lt;tok&gt;/notes.md")</text>
-        <text x="110" y="110" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#57534e">No direct private/ handle</text>
-
-        <!-- Arrow Client -> SW -->
-        <line x1="204" y1="88" x2="274" y2="88" stroke="#0f766e" stroke-width="2"/>
-        <polygon points="274,83 284,88 274,93" fill="#0f766e"/>
-        <text x="244" y="78" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#0f766e">FetchEvent</text>
-
-        <!-- Service Worker Broker box -->
-        <rect x="286" y="20" width="296" height="136" rx="6" fill="#faf8f4" stroke="#0f766e" stroke-width="2"/>
-        <text x="434" y="45" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#0f766e">Service Worker Broker (public/sw.js)</text>
-        <text x="434" y="66" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">1. parseCapabilityUrl() rejects .. / %2e%2e / \</text>
-        <text x="434" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">2. check !revoked, now &lt; expiresAt, uses &lt; maxUses</text>
-        <text x="434" y="102" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">3. allowedDir segment boundary &amp; method mode</text>
-        <text x="434" y="120" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">4. increment uses + postMessage(CAP_AUDIT)</text>
-        <text x="434" y="142" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#57534e">Fallback evaluator runs identical cap-policy.js when SW inactive</text>
-
-        <!-- Arrow SW -> OPFS workspace/shared (ALLOW) -->
-        <line x1="582" y1="62" x2="660" y2="62" stroke="#166534" stroke-width="2"/>
-        <polygon points="660,57 670,62 660,67" fill="#166534"/>
-        <text x="626" y="52" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#166534">200 ALLOW</text>
-
-        <!-- OPFS Allowed Slice -->
-        <rect x="672" y="18" width="232" height="86" rx="6" fill="#dcfce7" stroke="#166534" stroke-width="1.5"/>
-        <text x="788" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#166534">OPFS Slice: workspace/ · shared/</text>
-        <text x="788" y="62" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">notes.md · draft.md · summary.txt</text>
-        <text x="788" y="82" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#166534">X-Cap-Slice · X-Cap-Mode · X-Cap-Remaining-Uses</text>
-
-        <!-- Arrow SW -> OPFS private (DENY) -->
-        <line x1="582" y1="126" x2="660" y2="148" stroke="#991b1b" stroke-width="1.8" stroke-dasharray="5 4"/>
-        <polygon points="658,143 670,150 656,153" fill="#991b1b"/>
-        <text x="626" y="128" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#991b1b">403/410 DENY</text>
-
-        <!-- OPFS Private Slice -->
-        <rect x="672" y="118" width="232" height="72" rx="6" fill="#fee2e2" stroke="#991b1b" stroke-width="1.5"/>
-        <text x="788" y="141" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#991b1b">OPFS Isolated: private/</text>
-        <text x="788" y="160" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">payroll.csv · api-keys.txt</text>
-        <text x="788" y="177" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#991b1b">Blocked on traversal &amp; write escalation</text>
-
-        <!-- Edge Worker bar at bottom -->
-        <rect x="16" y="206" width="888" height="46" rx="6" fill="#ffffff" stroke="#cfc8b8" stroke-width="1.5" stroke-dasharray="4 3"/>
-        <text x="460" y="226" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#161614">Cloudflare Edge Worker (src/worker.ts)</text>
-        <text x="460" y="242" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#57534e">Serves app + /api/default-files + /api/audit-echo · Returns 404 SW_NOT_CONTROLLING if /cap/* bypasses SW</text>
-      </svg>
-      <figcaption>
-        Capability evaluation runs inside the browser origin boundary. File payloads remain in local OPFS storage while optional audit metadata can echo to <code>POST /api/audit-echo</code>.
-      </figcaption>
-    </figure>
 
     <section class="try-section" aria-labelledby="try-heading">
       <div class="section-header">
@@ -307,7 +108,7 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
         <div>
           <h2 id="attack-lab-heading">OPFS Encryption &amp; Opaque Sandbox Attack Lab</h2>
           <p class="panel-sub">
-            Because any JS in the same origin can call <code>navigator.storage.getDirectory()</code> directly, this vault adds <strong>(1) salted SHA-256 blob filenames + per-slice non-extractable AES-256-GCM encryption inside <code>public/sw.js</code></strong> and <strong>(2) opaque-origin isolation (<code>&lt;iframe sandbox="allow-scripts"&gt;</code>)</strong> so untrusted plugins cannot enumerate OPFS at all.
+            Because any script in the same origin can call <code>navigator.storage.getDirectory()</code> directly, this vault adds <strong>(1) salted SHA-256 blob filenames + per-slice non-extractable AES-256-GCM encryption inside <code>public/sw.js</code></strong> and <strong>(2) opaque-origin isolation (<code>&lt;iframe sandbox="allow-scripts"&gt;</code>)</strong> so untrusted plugins cannot enumerate OPFS at all.
           </p>
         </div>
         <span id="vault-crypto-pill" class="pill pill-ok">Vault: AES-256-GCM + Opaque Hash</span>
@@ -558,6 +359,212 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
             <pre tabindex="0" class="code-view wire-pre"><code id="opfs-manifest-code" data-lang="json">Click "Seed OPFS" to populate directory handles.</code></pre>
           </div>
         </details>
+      </div>
+    </section>
+
+    <section class="concept-grid" aria-label="Core architecture concepts">
+      <article class="concept-card">
+        <h2>1. The Problem</h2>
+        <p>
+          Browser storage APIs such as <code>localStorage</code>, <code>IndexedDB</code>, and root
+          <code>navigator.storage.getDirectory()</code> grant ambient whole-origin authority: any script running in the origin can read or overwrite sibling directories such as <code>private/</code>.
+        </p>
+      </article>
+      <article class="concept-card">
+        <h2>2. The Goal</h2>
+        <p>
+          Replace ambient origin storage access with explicit URL capabilities scoped to one slice
+          (<code>workspace</code>, <code>shared</code>, or <code>private</code>), one method policy (<code>read-only</code> or <code>read-append</code>), an expiration timestamp, and a finite <code>maxUses</code> budget.
+        </p>
+      </article>
+      <article class="concept-card">
+        <h2>3. How It Works</h2>
+        <p>
+          The Service Worker generates per-slice non-extractable AES-256-GCM keys, writes encrypted blobs into <code>opfs://vault/blob-&lt;hash&gt;.enc</code> using salted SHA-256 names, intercepts <code>fetch("/cap/...")</code> locally via <code>cap-policy.js</code>, decrypts only the authorized slice, and emits <code>CAP_AUDIT</code> messages without sending file bytes over the network.
+        </p>
+      </article>
+    </section>
+
+    <figure class="diagram-card">
+      <svg viewBox="0 0 920 264" width="920" height="264" role="img" aria-labelledby="arch-title arch-desc">
+        <title id="arch-title">Slice Capability Mesh Architecture Diagram</title>
+        <desc id="arch-desc">
+          Page or opaque sandbox frame sends fetch requests to /cap/token/path, intercepted locally by the Service Worker capability broker running cap-policy.js, which decrypts workspace or shared OPFS vault blobs with per-slice AES-256-GCM keys while denying traversal into private slices.
+        </desc>
+
+        <!-- Client box -->
+        <rect x="16" y="42" width="188" height="92" rx="6" fill="#ffffff" stroke="#161614" stroke-width="1.5"/>
+        <text x="110" y="68" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#161614">Page / Sandbox Client</text>
+        <text x="110" y="90" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#57534e">fetch("/cap/&lt;tok&gt;/notes.md")</text>
+        <text x="110" y="110" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#57534e">No direct private/ handle</text>
+
+        <!-- Arrow Client -> SW -->
+        <line x1="204" y1="88" x2="274" y2="88" stroke="#0f766e" stroke-width="2"/>
+        <polygon points="274,83 284,88 274,93" fill="#0f766e"/>
+        <text x="244" y="78" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#0f766e">FetchEvent</text>
+
+        <!-- Service Worker Broker box -->
+        <rect x="286" y="20" width="296" height="136" rx="6" fill="#faf8f4" stroke="#0f766e" stroke-width="2"/>
+        <text x="434" y="45" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#0f766e">Service Worker Broker (public/sw.js)</text>
+        <text x="434" y="66" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">1. parseCapabilityUrl() rejects .. / %2e%2e / \</text>
+        <text x="434" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">2. check !revoked, now &lt; expiresAt, uses &lt; maxUses</text>
+        <text x="434" y="102" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">3. allowedDir segment boundary &amp; method mode</text>
+        <text x="434" y="120" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">4. AES-256-GCM decrypt + postMessage(CAP_AUDIT)</text>
+        <text x="434" y="142" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#57534e">Fallback evaluator runs identical cap-policy.js when SW inactive</text>
+
+        <!-- Arrow SW -> OPFS workspace/shared (ALLOW) -->
+        <line x1="582" y1="62" x2="660" y2="62" stroke="#166534" stroke-width="2"/>
+        <polygon points="660,57 670,62 660,67" fill="#166534"/>
+        <text x="626" y="52" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#166534">200 ALLOW</text>
+
+        <!-- OPFS Allowed Slice -->
+        <rect x="672" y="18" width="232" height="86" rx="6" fill="#dcfce7" stroke="#166534" stroke-width="1.5"/>
+        <text x="788" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#166534">OPFS Vault: workspace/ · shared/</text>
+        <text x="788" y="62" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">opfs://vault/blob-&lt;hash&gt;.enc</text>
+        <text x="788" y="82" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#166534">X-Cap-Slice · X-Cap-Mode · X-Cap-Remaining-Uses</text>
+
+        <!-- Arrow SW -> OPFS private (DENY) -->
+        <line x1="582" y1="126" x2="660" y2="148" stroke="#991b1b" stroke-width="1.8" stroke-dasharray="5 4"/>
+        <polygon points="658,143 670,150 656,153" fill="#991b1b"/>
+        <text x="626" y="128" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#991b1b">403/410 DENY</text>
+
+        <!-- OPFS Private Slice -->
+        <rect x="672" y="118" width="232" height="72" rx="6" fill="#fee2e2" stroke="#991b1b" stroke-width="1.5"/>
+        <text x="788" y="141" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#991b1b">OPFS Isolated: private/</text>
+        <text x="788" y="160" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#161614">Separate AES-256-GCM key + salt</text>
+        <text x="788" y="177" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#991b1b">Blocked on traversal &amp; key mismatch</text>
+
+        <!-- Edge Worker bar at bottom -->
+        <rect x="16" y="206" width="888" height="46" rx="6" fill="#ffffff" stroke="#cfc8b8" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text x="460" y="226" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#161614">Cloudflare Edge Worker (src/worker.ts)</text>
+        <text x="460" y="242" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#57534e">Serves app + /sandbox-consumer + /api/default-files + /api/audit-echo · 404 SW_NOT_CONTROLLING if /cap/* bypasses SW</text>
+      </svg>
+      <figcaption>
+        Capability evaluation and AES-256-GCM encryption run inside the browser origin boundary. File payloads remain in local OPFS storage while optional audit metadata can echo to <code>POST /api/audit-echo</code>.
+      </figcaption>
+    </figure>
+
+    <section id="developer-code" class="dev-blueprint" aria-label="How this lab is set up and developer code blueprint">
+      <div class="blueprint-header">
+        <span class="blueprint-eyebrow">How This Is Set Up</span>
+        <h2>Capability URL &amp; Encrypted OPFS Vault Wiring</h2>
+        <p class="blueprint-intro">Replacing origin-wide ambient storage globals with capability URLs (<code>/cap/&lt;token&gt;/&lt;path&gt;</code>) mediated locally by a Service Worker over per-slice AES-256-GCM encrypted blobs in <code>opfs://vault/</code>.</p>
+        <div class="blueprint-files" aria-label="Real implementation source files">
+          <span class="blueprint-files-label">Real source files:</span>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/cap-policy.js" target="_blank" rel="noopener noreferrer">public/lib/cap-policy.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/vault-crypto.js" target="_blank" rel="noopener noreferrer">public/lib/vault-crypto.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/syntax-highlight.js" target="_blank" rel="noopener noreferrer">public/lib/syntax-highlight.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sandbox-consumer.js" target="_blank" rel="noopener noreferrer">public/sandbox-consumer.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sw.js" target="_blank" rel="noopener noreferrer">public/sw.js</a>
+        </div>
+      </div>
+      <div class="blueprint-compare">
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-today">Ambient origin storage (over-privileged)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Ambient whole-origin authority: any same-origin code reads every slice
+const payroll = localStorage.getItem("payroll_csv");
+const idb = indexedDB.open("app-store", 1);
+
+// Passing OPFS root directory exposes sibling private directories:
+const root = await navigator.storage.getDirectory();
+const privateDir = await root.getDirectoryHandle("private");
+const secretFile = await privateDir.getFileHandle("api-keys.txt");</code></pre>
+        </div>
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-future">Scoped capability URL + encrypted vault</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Caller holds only a scoped /cap/&lt;token&gt;/ URL; no OPFS handle exposed
+const res = await fetch(`/cap/${sliceToken}/notes.md`, { method: "GET" });
+// Headers returned by public/sw.js:
+// X-Cap-Decision: ALLOW | DENY
+// X-Cap-Slice: workspace
+// X-Cap-Remaining-Uses: 4
+
+// Traversal or write escalation returns 403 before decrypting private/:
+await fetch(`/cap/${sliceToken}/../private/payroll.csv`, { method: "POST" });</code></pre>
+        </div>
+      </div>
+      <details class="blueprint-details blueprint-setup">
+        <summary>Complete Page Setup: Token Schema, Encrypted OPFS Seeding &amp; Opaque Sandbox</summary>
+        <p class="blueprint-setup-note">End-to-end wiring from <code>public/index.html</code>, <code>public/lib/cap-policy.js</code>, <code>public/lib/vault-crypto.js</code>, <code>public/app.js</code>, and <code>public/sw.js</code>: the page fetches fixtures from <code>/api/default-files</code>, registers the module Service Worker at <code>/sw.js</code>, syncs capability token records over <code>MessageChannel</code>, and enforces slice bounds locally on every <code>fetch("/cap/...")</code>.</p>
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
+&lt;form id="mint-form"&gt;
+  &lt;select id="mint-dir" name="allowedDir"&gt;&lt;option value="workspace"&gt;workspace/&lt;/option&gt;&lt;/select&gt;
+  &lt;select id="mint-mode" name="mode"&gt;&lt;option value="read-only"&gt;read-only&lt;/option&gt;&lt;/select&gt;
+  &lt;input id="mint-max-uses" name="maxUses" type="number" value="5"&gt;
+  &lt;input id="mint-ttl" name="ttlSeconds" type="number" value="300"&gt;
+&lt;/form&gt;
+&lt;form id="probe-form"&gt;&lt;select id="probe-token"&gt;&lt;/select&gt;&lt;input id="probe-path" value="notes.md"&gt;&lt;/form&gt;
+&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
+
+// 2. Concrete Capability Token Record &amp; Policy Constants (public/app.js &amp; public/lib/cap-policy.js)
+export const CAPABILITY_MODES = Object.freeze(["read-only", "read-append"]);
+export const DEFAULT_SLICES = Object.freeze(["workspace", "shared", "private"]);
+export const DEFAULT_MAX_APPEND_BYTES = 4096;
+const tokenRecord = {
+  id: generateSecureTokenId(),
+  label: String(label || "").trim() || `${dirValidation.slice}-${mode}`,
+  allowedDir: dirValidation.slice,
+  mode: mode === "read-append" ? "read-append" : "read-only",
+  createdAt: now,
+  expiresAt: now + Math.max(5, Number(ttlSeconds) || 300) * 1000,
+  maxUses: Math.max(1, Math.min(100, Math.floor(Number(maxUses) || 5))),
+  uses: 0,
+  revoked: false,
+  maxAppendBytes: Math.max(16, Math.min(65536, Math.floor(Number(maxAppendBytes) || DEFAULT_MAX_APPEND_BYTES))),
+};
+
+// 3. Encrypted OPFS Vault Seeding &amp; Opaque Sandbox Wiring (public/app.js, public/sw.js, public/sandbox-consumer.js)
+const payload = await (await fetch("/api/default-files")).json();
+await navigator.serviceWorker.register("/sw.js", { type: "module", scope: "/" });
+// public/sw.js generates non-extractable per-slice AES-256-GCM keys and salted SHA-256 blob IDs:
+const blobName = await deriveOpaqueBlobName(sliceSaltHex, file.path); // e.g. "blob-9a4e...enc"
+const cipherEnvelope = await encryptSliceBytes(sliceKey, encode(file.content), file.path);
+const vaultDir = await (await navigator.storage.getDirectory()).getDirectoryHandle("vault", { create: true });
+await writeBytes(vaultDir, blobName, cipherEnvelope); // Zero plaintext dirs or filenames on OPFS disk
+
+// Untrusted UI runs in &lt;iframe sandbox="allow-scripts" src="/sandbox-consumer"&gt; (origin = "null"):
+// Calling navigator.storage.getDirectory() inside that frame throws SecurityError;
+// Reads cross a transferred MessageChannel port to fetch("/cap/&lt;token&gt;/notes.md") via sw.js.</code></pre>
+      </details>
+      <details class="blueprint-details">
+        <summary>Core Plumbing Required Today (Service Worker FetchEvent &amp; AES-256-GCM Decryption)</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// public/sw.js — FetchEvent intercepts /cap/* locally before hitting origin
+self.addEventListener("fetch", (event) =&gt; {
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || !url.pathname.startsWith("/cap/")) return;
+  event.respondWith(handleCapabilityFetch(event.request));
+});
+
+// public/sw.js + public/lib/cap-policy.js + public/lib/vault-crypto.js
+const parsed = parseCapabilityUrl(request.url);
+const decision = evaluateCapabilityRequest({
+  tokenRecord, method, relativePath: parsed.relativePath,
+  bodyBytes: bodyBytes.byteLength, nowMs: Date.now(),
+});
+tokenRecord.uses += 1;
+await persistRegistryToOpfs();
+const sliceCreds = await getOrCreateSliceCreds(decision.allowedDir);
+const blobName = await deriveOpaqueBlobName(sliceCreds.saltHex, decision.opfsPath);
+const root = await self.navigator.storage.getDirectory();
+const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: method === "POST" });
+const fileHandle = await vaultDir.getFileHandle(blobName, { create: false });
+const envelopeBytes = new Uint8Array(await (await fileHandle.getFile()).arrayBuffer());
+const plainBytes = await decryptSliceBytes(sliceCreds.key, envelopeBytes, decision.opfsPath);</code></pre>
+      </details>
+      <div class="blueprint-shifts">
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What disappears</span>
+          <p>Direct <code>localStorage</code>, <code>IndexedDB</code>, and root <code>navigator.storage.getDirectory()</code> access inside embedded tasks or untrusted slices.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What becomes explicit</span>
+          <p>Directory slice bounds (<code>allowedDir</code>), method mode (<code>read-only</code> vs. <code>read-append</code>), finite <code>maxUses</code> budgets, TTLs, and <code>parseCapabilityUrl()</code> traversal guards.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">Platform gaps remaining</span>
+          <p>Same-origin pages share one OPFS root, so hiding paths behind a Service Worker requires <strong>origin isolation</strong> (opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code>) to block <code>navigator.storage.getDirectory()</code> plus <strong>per-slice AES-256-GCM encryption &amp; salted hashed filenames</strong> inside <code>opfs://vault/</code> until browsers ship Service-Worker-private storage buckets.</p>
+        </div>
       </div>
     </section>
   </main>

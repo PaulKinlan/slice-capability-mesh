@@ -182,7 +182,8 @@
     font-size: 0.74rem;
     font-weight: 500;
     line-height: 1.3;
-    white-space: nowrap;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
   }
 
   .pill-ok {
@@ -213,6 +214,10 @@
     padding-block: 1.5rem 2.75rem;
     display: grid;
     gap: 1.5rem;
+  }
+
+  .page-main > * {
+    min-inline-size: 0;
   }
 
   .hero {
@@ -252,6 +257,7 @@
     border: 1px solid var(--hairline);
     border-radius: var(--radius);
     padding: 1rem 1.1rem;
+    min-inline-size: 0;
   }
 
   .concept-card h2 {
@@ -318,6 +324,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
+    min-inline-size: 0;
   }
 
   .try-card p {
@@ -625,6 +632,7 @@
     padding: 0.45rem 0.5rem;
     border-block-end: 1px solid var(--hairline);
     vertical-align: middle;
+    overflow-wrap: anywhere;
   }
 
   .token-table th {
@@ -673,6 +681,8 @@
     font-family: var(--font-mono);
     font-size: 0.73rem;
     color: var(--ink);
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
   }
 
   /* High-contrast dark code & HTTP wire blocks (explicit #18181b / #f4f4f5) */
@@ -710,6 +720,7 @@
     border: 1px solid var(--hairline);
     border-radius: var(--radius);
     padding: 1.05rem;
+    min-inline-size: 0;
   }
 
   .accordion-group {
@@ -721,6 +732,7 @@
     border: 1px solid var(--hairline-strong);
     border-radius: var(--radius);
     background: var(--surface-subtle);
+    min-inline-size: 0;
   }
 
   .inspector-details summary {
@@ -742,6 +754,7 @@
     padding: 0.85rem 0.9rem;
     display: grid;
     gap: 0.65rem;
+    min-inline-size: 0;
   }
 
   .inspector-toolbar {
@@ -756,6 +769,10 @@
     display: grid;
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
     gap: 0.85rem;
+  }
+
+  .inspector-split > * {
+    min-inline-size: 0;
   }
 
   .sub-heading {
@@ -776,13 +793,25 @@
     .try-grid,
     .workbench-grid,
     .inspector-split {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .container {
+      inline-size: min(1180px, calc(100% - 1.5rem));
+    }
+    .panel,
+    .inspector-section,
+    .attack-lab,
+    .dev-blueprint {
+      padding: 0.9rem;
     }
   }
 
   @media (max-width: 600px) {
     .form-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }
@@ -803,7 +832,7 @@
 }
 @media (max-width: 860px) {
   .why-callout-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .why-callout-item {
@@ -946,7 +975,7 @@
 @media (max-width: 900px) {
   .blueprint-compare,
   .blueprint-shifts {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1071,7 +1100,7 @@
 }
 @media (max-width: 860px) {
   .attack-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

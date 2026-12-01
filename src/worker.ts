@@ -86,6 +86,7 @@ const CSP_HEADER = [
 const MAX_AUDIT_ECHO_BYTES = 16384;
 
 function applySecurityHeaders(headers: Headers, isHtml = false): void {
+  headers.delete("X-Frame-Options");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "no-referrer");
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
@@ -349,14 +350,16 @@ export default {
       const assetResponse = await env.ASSETS.fetch(request);
       const headers = new Headers(assetResponse.headers);
       applySecurityHeaders(headers, false);
+      if (pathname === "/sw.js") {
+        headers.set("Service-Worker-Allowed", "/");
+      }
       if (
         pathname === "/sw.js" ||
         pathname === "/app.js" ||
         pathname === "/styles.css" ||
-        pathname === "/lib/cap-policy.js" ||
-        pathname === "/lib/vault-crypto.js" ||
-        pathname === "/lib/syntax-highlight.js" ||
-        pathname === "/sandbox-consumer.js"
+        pathname === "/sandbox-consumer.js" ||
+        pathname === "/sandbox-consumer.css" ||
+        (pathname.startsWith("/lib/") && pathname.endsWith(".js"))
       ) {
         headers.set("Cache-Control", "no-cache");
       }
