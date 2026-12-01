@@ -14,6 +14,8 @@
   "include": [
     "src/**/*.ts",
     "public/lib/cap-policy.js",
-    "public/lib/cap-policy.d.ts"
+    "public/lib/cap-policy.d.ts",
+    "public/lib/vault-crypto.js",
+    "public/lib/vault-crypto.d.ts"
   ]
 }

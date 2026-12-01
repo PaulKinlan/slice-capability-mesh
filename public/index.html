@@ -70,7 +70,8 @@
           <span class="blueprint-files-label">Real source files:</span>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/cap-policy.js" target="_blank" rel="noopener noreferrer">public/lib/cap-policy.js</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/vault-crypto.js" target="_blank" rel="noopener noreferrer">public/lib/vault-crypto.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sandbox-consumer.js" target="_blank" rel="noopener noreferrer">public/sandbox-consumer.js</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sw.js" target="_blank" rel="noopener noreferrer">public/sw.js</a>
         </div>
       </div>
@@ -129,31 +130,18 @@ const tokenRecord = {
   maxAppendBytes: Math.max(16, Math.min(65536, Math.floor(Number(maxAppendBytes) || DEFAULT_MAX_APPEND_BYTES))),
 };
 
-// 3. OPFS Seeding, Service Worker Registration &amp; handleCapabilityFetch() Wiring
+// 3. Encrypted OPFS Vault Seeding &amp; Opaque Sandbox Wiring (public/app.js, public/sw.js, public/sandbox-consumer.js)
 const payload = await (await fetch("/api/default-files")).json();
-const root = await navigator.storage.getDirectory();
-for (const file of payload.files) {
-  const dir = await root.getDirectoryHandle(file.dir, { create: true });
-  const fh = await dir.getFileHandle(file.name, { create: true });
-  const w = await fh.createWritable({ keepExistingData: false });
-  await w.write(file.content); await w.close();
-}
 await navigator.serviceWorker.register("/sw.js", { type: "module", scope: "/" });
-await sendSwMessage({ type: "UPSERT_TOKEN", token: tokenRecord }); // MessageChannel port transfer
+// public/sw.js generates non-extractable per-slice AES-256-GCM keys and salted SHA-256 blob IDs:
+const blobName = await deriveOpaqueBlobName(sliceSaltHex, file.path); // e.g. "blob-9a4e...enc"
+const cipherEnvelope = await encryptSliceBytes(sliceKey, encode(file.content), file.path);
+const vaultDir = await (await navigator.storage.getDirectory()).getDirectoryHandle("vault", { create: true });
+await writeBytes(vaultDir, blobName, cipherEnvelope); // Zero plaintext dirs or filenames on OPFS disk
 
-// public/sw.js — handleCapabilityFetch(request) inside FetchEvent:
-const parsed = parseCapabilityUrl(request.url);
-const decision = evaluateCapabilityRequest({
-  tokenRecord: registryMap.get(parsed.token), method: request.method.toUpperCase(),
-  relativePath: parsed.relativePath, bodyBytes: bodyBytes.byteLength, nowMs: Date.now(),
-  maxAppendBytes: tokenRecord?.maxAppendBytes ?? DEFAULT_MAX_APPEND_BYTES,
-});
-if (decision.allowed) {
-  tokenRecord.uses += 1;
-  await persistRegistryToOpfs();
-  const sliceDir = await openOpfsDirectory(await self.navigator.storage.getDirectory(), [...decision.allowedDir.split("/"), ...decision.segments.slice(0, -1)]);
-  const file = await (await sliceDir.getFileHandle(decision.segments.at(-1), { create: false })).getFile();
-}</code></pre>
+// Untrusted UI runs in &lt;iframe sandbox="allow-scripts" src="/sandbox-consumer"&gt; (origin = "null"):
+// Calling navigator.storage.getDirectory() inside that frame throws SecurityError;
+// Reads cross a transferred MessageChannel port to fetch("/cap/&lt;token&gt;/notes.md") via sw.js.</code></pre>
       </details>
       <details class="blueprint-details">
         <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
@@ -186,7 +174,7 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
         </div>
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">Platform gaps remaining</span>
-          <p>Browsers expose no native unforgeable directory-scoped capability handles across same-origin workers without Service Worker mediation, and uncontrolled tabs hit the Edge Worker directly (<code>404 SW_NOT_CONTROLLING</code>).</p>
+          <p>Same-origin pages share one OPFS root, so hiding paths behind a Service Worker requires <strong>origin isolation</strong> (opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code>) to block <code>navigator.storage.getDirectory()</code> plus <strong>per-slice AES-256-GCM encryption &amp; salted hashed filenames</strong> inside <code>opfs://vault/</code> until browsers ship Service-Worker-private storage buckets.</p>
         </div>
       </div>
     </section>
@@ -283,7 +271,7 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
         <article class="try-card">
           <h3>1. Seed OPFS &amp; Read Allowed Slice</h3>
           <p>
-            Seeds <code>private/</code>, <code>workspace/</code>, and <code>shared/</code> from <code>/api/default-files</code>, mints a <code>read-only</code> token for <code>workspace</code> (5 uses, 300s TTL), and fetches <code>/cap/&lt;token&gt;/notes.md</code>.
+            Encrypts <code>private/</code>, <code>workspace/</code>, and <code>shared/</code> with per-slice AES-256-GCM keys inside <code>opfs://vault/&lt;hash&gt;.enc</code>, mints a <code>read-only</code> token for <code>workspace</code> (5 uses, 300s TTL), and fetches <code>/cap/&lt;token&gt;/notes.md</code>.
           </p>
           <div class="try-actions">
             <button type="button" id="try-step-1" class="primary-btn">Seed OPFS &amp; Mint /workspace Token</button>
@@ -310,6 +298,35 @@ const targetDir = await openOpfsDirectory(root, [...decision.allowedDir.split("/
             <button type="button" id="try-step-3" class="primary-btn">Revoke Active Token &amp; Re-Fetch</button>
           </div>
         </article>
+      </div>
+    </section>
+
+    <section class="attack-lab panel" aria-labelledby="attack-lab-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="attack-lab-heading">OPFS Encryption &amp; Opaque Sandbox Attack Lab</h2>
+          <p class="panel-sub">
+            Because any JS in the same origin can call <code>navigator.storage.getDirectory()</code> directly, this vault adds <strong>(1) salted SHA-256 blob filenames + per-slice non-extractable AES-256-GCM encryption inside <code>public/sw.js</code></strong> and <strong>(2) opaque-origin isolation (<code>&lt;iframe sandbox="allow-scripts"&gt;</code>)</strong> so untrusted plugins cannot enumerate OPFS at all.
+          </p>
+        </div>
+        <span id="vault-crypto-pill" class="pill pill-ok">Vault: AES-256-GCM + Opaque Hash</span>
+      </div>
+
+      <div class="attack-actions">
+        <button type="button" id="probe-raw-opfs-btn" class="secondary-btn">1. Enumerate Raw OPFS From Page</button>
+        <button type="button" id="probe-sandbox-btn" class="primary-btn">2. Run Opaque-Origin Sandbox Consumer</button>
+        <button type="button" id="probe-key-mismatch-btn" class="secondary-btn">3. Test Cross-Slice Key Mismatch</button>
+      </div>
+
+      <div class="attack-grid">
+        <div class="attack-pane">
+          <h3 class="sub-heading">Raw Disk Enumeration &amp; Cross-Slice Key Proof</h3>
+          <pre tabindex="0" class="code-view compact-pre"><code id="attack-lab-output">Click "Seed OPFS &amp; Mint /workspace Token", then test raw OPFS disk entries or cross-slice decryption mismatch above.</code></pre>
+        </div>
+        <div class="attack-pane">
+          <h3 class="sub-heading">Live Opaque-Origin Plugin (&lt;iframe sandbox="allow-scripts" src="/sandbox-consumer"&gt;)</h3>
+          <iframe id="sandbox-consumer-frame" class="sandbox-frame" sandbox="allow-scripts" src="/sandbox-consumer" title="Opaque-origin sandbox consumer probe"></iframe>
+        </div>
       </div>
     </section>
 

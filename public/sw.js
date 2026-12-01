@@ -3,13 +3,32 @@ import {
   evaluateCapabilityRequest,
   formatAuditEntry,
   DEFAULT_MAX_APPEND_BYTES,
+  DEFAULT_SLICES,
 } from "./lib/cap-policy.js";
+import {
+  VAULT_DIR_NAME,
+  generateSliceKey,
+  generateSliceSaltHex,
+  deriveOpaqueBlobName,
+  encryptSliceBytes,
+  decryptSliceBytes,
+  formatHexPreview,
+} from "./lib/vault-crypto.js";
 
 const META_DIR_NAME = ".cap-mesh-meta";
 const META_TOKENS_FILE = "tokens.json";
+const KEYSTORE_DB_NAME = "slice-vault-keystore";
+const KEYSTORE_STORE_NAME = "slices";
+const MANIFEST_STORE_KEY = "__vault_manifest__";
+const TEXT_ENCODER = new TextEncoder();
 
 /** @type {Map<string, any>} */
 const registryMap = new Map();
+/** @type {Map<string, { key: CryptoKey, saltHex: string }>} */
+const sliceKeyMap = new Map();
+/** @type {Map<string, { path: string, dir: string, name: string, blobName: string, plainBytes: number, cipherBytes: number, sensitivity: string }>} */
+const vaultManifestMap = new Map();
+
 let registryHydrated = false;
 let serialQueue = Promise.resolve();
 
@@ -27,25 +46,111 @@ function getContentType(opfsPath) {
   return "text/plain; charset=utf-8";
 }
 
-async function hydrateRegistryFromOpfs() {
+function openKeystoreDb() {
+  if (typeof self.indexedDB === "undefined") {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    try {
+      const req = self.indexedDB.open(KEYSTORE_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(KEYSTORE_STORE_NAME)) {
+          db.createObjectStore(KEYSTORE_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGet(key) {
+  const db = await openKeystoreDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(KEYSTORE_STORE_NAME, "readonly");
+      const req = tx.objectStore(KEYSTORE_STORE_NAME).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    } finally {
+      db.close();
+    }
+  });
+}
+
+async function idbSet(key, val) {
+  const db = await openKeystoreDb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(KEYSTORE_STORE_NAME, "readwrite");
+      const req = tx.objectStore(KEYSTORE_STORE_NAME).put(val, key);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    } finally {
+      db.close();
+    }
+  });
+}
+
+async function getOrCreateSliceCreds(sliceName) {
+  const cached = sliceKeyMap.get(sliceName);
+  if (cached) return cached;
+
+  const stored = await idbGet(`slice:${sliceName}`);
+  if (stored && stored.key && typeof stored.saltHex === "string") {
+    const entry = { key: stored.key, saltHex: stored.saltHex };
+    sliceKeyMap.set(sliceName, entry);
+    return entry;
+  }
+
+  // Non-extractable per-slice AES-256-GCM CryptoKey + salted hash key.
+  const key = await generateSliceKey(false);
+  const saltHex = generateSliceSaltHex();
+  const entry = { key, saltHex };
+  sliceKeyMap.set(sliceName, entry);
+  await idbSet(`slice:${sliceName}`, entry);
+  return entry;
+}
+
+async function persistManifestToIdb() {
+  const list = Array.from(vaultManifestMap.values());
+  await idbSet(MANIFEST_STORE_KEY, list);
+}
+
+async function hydrateVaultState() {
   if (registryHydrated) return;
   try {
-    if (!self.navigator?.storage?.getDirectory) {
-      registryHydrated = true;
-      return;
+    for (const s of DEFAULT_SLICES) {
+      await getOrCreateSliceCreds(s);
     }
-    const root = await self.navigator.storage.getDirectory();
-    const metaDir = await root.getDirectoryHandle(META_DIR_NAME, { create: false });
-    const fileHandle = await metaDir.getFileHandle(META_TOKENS_FILE, {
-      create: false,
-    });
-    const file = await fileHandle.getFile();
-    const text = await file.text();
-    const parsed = JSON.parse(text);
-    if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        if (item && typeof item.id === "string" && !registryMap.has(item.id)) {
-          registryMap.set(item.id, item);
+    const storedManifest = await idbGet(MANIFEST_STORE_KEY);
+    if (Array.isArray(storedManifest)) {
+      for (const entry of storedManifest) {
+        if (entry && typeof entry.path === "string") {
+          vaultManifestMap.set(entry.path, entry);
+        }
+      }
+    }
+    if (self.navigator?.storage?.getDirectory) {
+      const root = await self.navigator.storage.getDirectory();
+      const metaDir = await root.getDirectoryHandle(META_DIR_NAME, { create: false });
+      const fileHandle = await metaDir.getFileHandle(META_TOKENS_FILE, { create: false });
+      const file = await fileHandle.getFile();
+      const parsed = JSON.parse(await file.text());
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item.id === "string" && !registryMap.has(item.id)) {
+            registryMap.set(item.id, item);
+          }
         }
       }
     }
@@ -61,9 +166,7 @@ async function persistRegistryToOpfs() {
     if (!self.navigator?.storage?.getDirectory) return;
     const root = await self.navigator.storage.getDirectory();
     const metaDir = await root.getDirectoryHandle(META_DIR_NAME, { create: true });
-    const fileHandle = await metaDir.getFileHandle(META_TOKENS_FILE, {
-      create: true,
-    });
+    const fileHandle = await metaDir.getFileHandle(META_TOKENS_FILE, { create: true });
     if (typeof fileHandle.createWritable !== "function") return;
     const writable = await fileHandle.createWritable({ keepExistingData: false });
     await writable.write(JSON.stringify(Array.from(registryMap.values())));
@@ -111,15 +214,102 @@ function makeCapHeaders(fields) {
     "X-Cap-Mode": fields.mode,
     "X-Cap-Remaining-Uses": String(fields.remainingUses),
     ...(fields.opfsPath ? { "X-Cap-OPFS-Path": fields.opfsPath } : {}),
+    ...(fields.blobId ? { "X-Cap-Blob-Id": fields.blobId } : {}),
+    ...(fields.storageMode ? { "X-Cap-Storage": fields.storageMode } : {}),
   };
 }
 
-async function openOpfsDirectory(root, dirSegments) {
-  let current = root;
-  for (const segment of dirSegments) {
-    current = await current.getDirectoryHandle(segment, { create: false });
+async function seedEncryptedVaultInOpfs(files) {
+  if (!self.navigator?.storage?.getDirectory) {
+    throw new Error("navigator.storage.getDirectory() unavailable in Service Worker");
   }
-  return current;
+  const root = await self.navigator.storage.getDirectory();
+
+  // Remove any legacy plaintext slice directories so only opaque encrypted blobs remain in OPFS.
+  for (const legacyDir of DEFAULT_SLICES) {
+    try {
+      await root.removeEntry(legacyDir, { recursive: true });
+    } catch {
+      // Directory did not exist.
+    }
+  }
+
+  const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: true });
+  vaultManifestMap.clear();
+
+  for (const file of files) {
+    const sliceCreds = await getOrCreateSliceCreds(file.dir);
+    const blobName = await deriveOpaqueBlobName(sliceCreds.saltHex, file.path);
+    const plaintextBytes = TEXT_ENCODER.encode(String(file.content || ""));
+    const envelopeBytes = await encryptSliceBytes(sliceCreds.key, plaintextBytes, file.path);
+
+    const fileHandle = await vaultDir.getFileHandle(blobName, { create: true });
+    if (typeof fileHandle.createWritable !== "function") {
+      throw new Error("FileSystemFileHandle.createWritable() unavailable in Service Worker");
+    }
+    const writable = await fileHandle.createWritable({ keepExistingData: false });
+    await writable.write(envelopeBytes);
+    await writable.close();
+
+    vaultManifestMap.set(file.path, {
+      path: file.path,
+      dir: file.dir,
+      name: file.name,
+      blobName,
+      plainBytes: plaintextBytes.byteLength,
+      cipherBytes: envelopeBytes.byteLength,
+      sensitivity: file.sensitivity || "slice",
+    });
+  }
+
+  await persistManifestToIdb();
+  return Array.from(vaultManifestMap.values());
+}
+
+async function runCrossSliceMismatchTest() {
+  const targetPath = "private/payroll.csv";
+  const meta = vaultManifestMap.get(targetPath);
+  if (!meta) {
+    return {
+      ok: false,
+      seeded: false,
+      errorName: "NOT_SEEDED",
+      errorMessage: "Vault not seeded yet. Click Seed OPFS first.",
+    };
+  }
+  const workspaceCreds = await getOrCreateSliceCreds("workspace");
+  const root = await self.navigator.storage.getDirectory();
+  const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: false });
+  const fh = await vaultDir.getFileHandle(meta.blobName, { create: false });
+  const rawBytes = new Uint8Array(await (await fh.getFile()).arrayBuffer());
+
+  try {
+    await decryptSliceBytes(workspaceCreds.key, rawBytes, targetPath);
+    return {
+      ok: true,
+      seeded: true,
+      targetPath,
+      blobId: meta.blobName,
+      attemptedKeySlice: "workspace",
+      errorName: null,
+      errorMessage: "UNEXPECTED_DECRYPT_SUCCEEDED",
+    };
+  } catch (err) {
+    const errorName = err && typeof err === "object" && "name" in err ? String(err.name) : "Error";
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      seeded: true,
+      rejectedAsExpected: true,
+      targetPath,
+      blobId: meta.blobName,
+      attemptedKeySlice: "workspace",
+      ciphertextBytes: rawBytes.byteLength,
+      ciphertextHex: formatHexPreview(rawBytes, 40),
+      errorName,
+      errorMessage: errorMessage || "AES-GCM authentication tag verification failed for cross-slice key.",
+    };
+  }
 }
 
 async function handleCapabilityFetch(request) {
@@ -176,7 +366,7 @@ async function handleCapabilityFetch(request) {
   }
 
   return runSerialized(async () => {
-    await hydrateRegistryFromOpfs();
+    await hydrateVaultState();
     const tokenRecord = registryMap.get(parsed.token);
     const decision = evaluateCapabilityRequest({
       tokenRecord,
@@ -272,20 +462,18 @@ async function handleCapabilityFetch(request) {
       );
     }
 
+    const sliceCreds = await getOrCreateSliceCreds(decision.allowedDir);
+    const blobName = await deriveOpaqueBlobName(sliceCreds.saltHex, decision.opfsPath);
+
     try {
       const root = await self.navigator.storage.getDirectory();
-      const sliceSegments = decision.allowedDir.split("/");
-      const subDirSegments = decision.segments.slice(0, -1);
-      const fileName = decision.segments[decision.segments.length - 1];
-      const targetDir = await openOpfsDirectory(root, [
-        ...sliceSegments,
-        ...subDirSegments,
-      ]);
+      const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: method === "POST" });
 
       if (method === "GET" || method === "HEAD") {
-        const fileHandle = await targetDir.getFileHandle(fileName, { create: false });
+        const fileHandle = await vaultDir.getFileHandle(blobName, { create: false });
         const file = await fileHandle.getFile();
-        const bytes = method === "HEAD" ? null : await file.arrayBuffer();
+        const envelopeBytes = new Uint8Array(await file.arrayBuffer());
+        const plainBytes = await decryptSliceBytes(sliceCreds.key, envelopeBytes, decision.opfsPath);
         const headers = makeCapHeaders({
           decision: "ALLOW",
           code: "ALLOWED",
@@ -293,6 +481,8 @@ async function handleCapabilityFetch(request) {
           mode: decision.mode,
           remainingUses,
           opfsPath: decision.opfsPath,
+          blobId: blobName,
+          storageMode: "encrypted-opfs-aes256gcm",
         });
         const entry = formatAuditEntry({
           method,
@@ -303,14 +493,14 @@ async function handleCapabilityFetch(request) {
           status: 200,
           code: "ALLOWED",
           decision: "ALLOW",
-          bytes: file.size,
+          bytes: plainBytes.byteLength,
           remainingUses,
           executionPath: "service-worker",
-          detail: `Read ${decision.opfsPath} from OPFS (${file.size} bytes).`,
+          detail: `Decrypted ${decision.opfsPath} from ${VAULT_DIR_NAME}/${blobName} (${plainBytes.byteLength} plaintext B / ${envelopeBytes.byteLength} cipher B).`,
           headers,
         });
         await broadcastAudit(entry, tokenSnapshot);
-        return new Response(bytes, {
+        return new Response(method === "HEAD" ? null : plainBytes, {
           status: 200,
           headers: {
             "Content-Type": getContentType(decision.opfsPath),
@@ -319,15 +509,25 @@ async function handleCapabilityFetch(request) {
         });
       }
 
-      // POST append inside read-append slice
-      const fileHandle = await targetDir.getFileHandle(fileName, { create: true });
-      const existingFile = await fileHandle.getFile();
-      const existingBytes = new Uint8Array(await existingFile.arrayBuffer());
-      const combined = new Uint8Array(existingBytes.byteLength + bodyBytes.byteLength);
-      combined.set(existingBytes, 0);
-      combined.set(bodyBytes, existingBytes.byteLength);
+      // POST append inside encrypted slice: decrypt existing envelope -> append -> re-encrypt with fresh IV
+      let existingPlain = new Uint8Array(0);
+      try {
+        const existingHandle = await vaultDir.getFileHandle(blobName, { create: false });
+        const existingEnvelope = new Uint8Array(await (await existingHandle.getFile()).arrayBuffer());
+        existingPlain = await decryptSliceBytes(sliceCreds.key, existingEnvelope, decision.opfsPath);
+      } catch (err) {
+        if (!err || typeof err !== "object" || err.name !== "NotFoundError") {
+          throw err;
+        }
+      }
 
-      if (typeof fileHandle.createWritable !== "function") {
+      const combined = new Uint8Array(existingPlain.byteLength + bodyBytes.byteLength);
+      combined.set(existingPlain, 0);
+      combined.set(bodyBytes, existingPlain.byteLength);
+
+      const newEnvelope = await encryptSliceBytes(sliceCreds.key, combined, decision.opfsPath);
+      const writeHandle = await vaultDir.getFileHandle(blobName, { create: true });
+      if (typeof writeHandle.createWritable !== "function") {
         const headers = makeCapHeaders({
           decision: "DENY",
           code: "OPFS_WRITABLE_UNSUPPORTED",
@@ -335,6 +535,8 @@ async function handleCapabilityFetch(request) {
           mode: decision.mode,
           remainingUses,
           opfsPath: decision.opfsPath,
+          blobId: blobName,
+          storageMode: "encrypted-opfs-aes256gcm",
         });
         const entry = formatAuditEntry({
           method,
@@ -365,9 +567,21 @@ async function handleCapabilityFetch(request) {
         );
       }
 
-      const writable = await fileHandle.createWritable({ keepExistingData: false });
-      await writable.write(combined);
+      const writable = await writeHandle.createWritable({ keepExistingData: false });
+      await writable.write(newEnvelope);
       await writable.close();
+
+      const existingMeta = vaultManifestMap.get(decision.opfsPath);
+      vaultManifestMap.set(decision.opfsPath, {
+        path: decision.opfsPath,
+        dir: decision.allowedDir,
+        name: decision.segments.join("/"),
+        blobName,
+        plainBytes: combined.byteLength,
+        cipherBytes: newEnvelope.byteLength,
+        sensitivity: existingMeta?.sensitivity || "slice",
+      });
+      await persistManifestToIdb();
 
       const headers = makeCapHeaders({
         decision: "ALLOW",
@@ -376,6 +590,8 @@ async function handleCapabilityFetch(request) {
         mode: decision.mode,
         remainingUses,
         opfsPath: decision.opfsPath,
+        blobId: blobName,
+        storageMode: "encrypted-opfs-aes256gcm",
       });
       const entry = formatAuditEntry({
         method,
@@ -389,7 +605,7 @@ async function handleCapabilityFetch(request) {
         bytes: bodyBytes.byteLength,
         remainingUses,
         executionPath: "service-worker",
-        detail: `Appended ${bodyBytes.byteLength} bytes to ${decision.opfsPath} (total ${combined.byteLength} bytes).`,
+        detail: `Appended ${bodyBytes.byteLength} bytes and re-encrypted ${decision.opfsPath} -> ${VAULT_DIR_NAME}/${blobName} (${combined.byteLength} plain B).`,
         headers,
       });
       await broadcastAudit(entry, tokenSnapshot);
@@ -397,6 +613,8 @@ async function handleCapabilityFetch(request) {
         JSON.stringify({
           ok: true,
           opfsPath: decision.opfsPath,
+          blobId: blobName,
+          storage: "encrypted-opfs-aes256gcm",
           appendedBytes: bodyBytes.byteLength,
           totalBytes: combined.byteLength,
           remainingUses,
@@ -418,7 +636,7 @@ async function handleCapabilityFetch(request) {
       const status = isNotFound ? 404 : 500;
       const code = isNotFound ? "FILE_NOT_FOUND" : "OPFS_IO_ERROR";
       const message = isNotFound
-        ? `OPFS entry "${decision.opfsPath}" not found inside slice "${decision.allowedDir}/".`
+        ? `Encrypted OPFS entry "${decision.opfsPath}" (${blobName}) not found inside slice "${decision.allowedDir}/".`
         : error instanceof Error
           ? error.message
           : String(error);
@@ -430,6 +648,8 @@ async function handleCapabilityFetch(request) {
         mode: decision.mode,
         remainingUses,
         opfsPath: decision.opfsPath,
+        blobId: blobName,
+        storageMode: "encrypted-opfs-aes256gcm",
       });
       const entry = formatAuditEntry({
         method,
@@ -455,6 +675,7 @@ async function handleCapabilityFetch(request) {
               error: message,
               code,
               opfsPath: decision.opfsPath,
+              blobId: blobName,
             }),
         {
           status,
@@ -475,7 +696,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     runSerialized(async () => {
-      await hydrateRegistryFromOpfs();
+      await hydrateVaultState();
       await self.clients.claim();
     })
   );
@@ -487,10 +708,41 @@ self.addEventListener("message", (event) => {
   if (!data || typeof data.type !== "string") return;
 
   const work = runSerialized(async () => {
-    await hydrateRegistryFromOpfs();
+    await hydrateVaultState();
 
     if (data.type === "PING") {
-      replyPort?.postMessage({ ok: true, tokenCount: registryMap.size });
+      replyPort?.postMessage({
+        ok: true,
+        tokenCount: registryMap.size,
+        vaultCount: vaultManifestMap.size,
+      });
+      return;
+    }
+
+    if (data.type === "SEED_ENCRYPTED_VAULT") {
+      try {
+        const manifest = await seedEncryptedVaultInOpfs(Array.isArray(data.files) ? data.files : []);
+        replyPort?.postMessage({ ok: true, fileCount: manifest.length, manifest });
+      } catch (err) {
+        replyPort?.postMessage({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (data.type === "GET_VAULT_MANIFEST") {
+      replyPort?.postMessage({
+        ok: true,
+        manifest: Array.from(vaultManifestMap.values()),
+      });
+      return;
+    }
+
+    if (data.type === "TEST_CROSS_SLICE_DECRYPT") {
+      const result = await runCrossSliceMismatchTest();
+      replyPort?.postMessage(result);
       return;
     }
 

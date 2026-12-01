@@ -6,6 +6,15 @@ import {
   evaluateCapabilityRequest,
   formatAuditEntry,
 } from "/lib/cap-policy.js";
+import {
+  VAULT_DIR_NAME,
+  formatHexPreview,
+  generateSliceKey,
+  generateSliceSaltHex,
+  deriveOpaqueBlobName,
+  encryptSliceBytes,
+  decryptSliceBytes,
+} from "/lib/vault-crypto.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
@@ -16,6 +25,8 @@ const state = {
   opfsAvailable: false,
   swActive: false,
   swRegistration: null,
+  vaultManifest: [],
+  fallbackVaultCreds: new Map(),
   memoryFs: new Map([
     ["private", new Map()],
     ["workspace", new Map()],
@@ -80,6 +91,12 @@ const dom = {
   policySourceCode: document.getElementById("policy-source-code"),
   refreshManifestBtn: document.getElementById("refresh-manifest-btn"),
   opfsManifestCode: document.getElementById("opfs-manifest-code"),
+  vaultCryptoPill: document.getElementById("vault-crypto-pill"),
+  probeRawOpfsBtn: document.getElementById("probe-raw-opfs-btn"),
+  probeSandboxBtn: document.getElementById("probe-sandbox-btn"),
+  probeKeyMismatchBtn: document.getElementById("probe-key-mismatch-btn"),
+  attackLabOutput: document.getElementById("attack-lab-output"),
+  sandboxFrame: document.getElementById("sandbox-consumer-frame"),
 };
 
 /**
@@ -191,28 +208,70 @@ async function writeOpfsFile(dirName, fileName, content) {
   await writable.close();
 }
 
+async function getOrCreateFallbackSliceCreds(dirName) {
+  let entry = state.fallbackVaultCreds.get(dirName);
+  if (!entry) {
+    entry = { key: await generateSliceKey(false), saltHex: generateSliceSaltHex() };
+    state.fallbackVaultCreds.set(dirName, entry);
+  }
+  return entry;
+}
+
+async function seedFallbackEncryptedOpfs(files) {
+  const root = await navigator.storage.getDirectory();
+  for (const legacyDir of DEFAULT_SLICES) {
+    try {
+      await root.removeEntry(legacyDir, { recursive: true });
+    } catch {
+      // Ignore if absent.
+    }
+  }
+  const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: true });
+  const manifest = [];
+  for (const file of files) {
+    const creds = await getOrCreateFallbackSliceCreds(file.dir);
+    const blobName = await deriveOpaqueBlobName(creds.saltHex, file.path);
+    const plainBytes = TEXT_ENCODER.encode(String(file.content || ""));
+    const envelope = await encryptSliceBytes(creds.key, plainBytes, file.path);
+    const fh = await vaultDir.getFileHandle(blobName, { create: true });
+    const w = await fh.createWritable({ keepExistingData: false });
+    await w.write(envelope);
+    await w.close();
+    manifest.push({
+      path: file.path,
+      dir: file.dir,
+      name: file.name,
+      blobName,
+      plainBytes: plainBytes.byteLength,
+      cipherBytes: envelope.byteLength,
+      sensitivity: file.sensitivity || "slice",
+    });
+  }
+  return manifest;
+}
+
 async function readOpfsFile(dirName, fileName) {
-  if (!state.opfsAvailable) {
-    const dir = state.memoryFs.get(dirName);
-    if (!dir || !dir.has(fileName)) return null;
+  const dir = state.memoryFs.get(dirName);
+  if (dir && dir.has(fileName)) {
     const content = dir.get(fileName);
     const bytes = TEXT_ENCODER.encode(content);
     return { content, size: bytes.byteLength, bytes };
   }
+  if (!state.opfsAvailable) return null;
 
   try {
-    const fileHandle = await resolveOpfsHandle(dirName, fileName, {
-      createDirs: false,
-      createFile: false,
-    });
-    if (!fileHandle) return null;
-    const file = await fileHandle.getFile();
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
+    const creds = await getOrCreateFallbackSliceCreds(dirName);
+    const relPath = `${dirName}/${fileName}`;
+    const blobName = await deriveOpaqueBlobName(creds.saltHex, relPath);
+    const root = await navigator.storage.getDirectory();
+    const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: false });
+    const fh = await vaultDir.getFileHandle(blobName, { create: false });
+    const envelope = new Uint8Array(await (await fh.getFile()).arrayBuffer());
+    const plainBytes = await decryptSliceBytes(creds.key, envelope, relPath);
     return {
-      content: TEXT_DECODER.decode(bytes),
-      size: file.size,
-      bytes,
+      content: TEXT_DECODER.decode(plainBytes),
+      size: plainBytes.byteLength,
+      bytes: plainBytes,
     };
   } catch {
     return null;
@@ -220,37 +279,35 @@ async function readOpfsFile(dirName, fileName) {
 }
 
 async function appendOpfsFile(dirName, fileName, appendBytes) {
-  if (!state.opfsAvailable) {
-    if (!state.memoryFs.has(dirName)) {
-      state.memoryFs.set(dirName, new Map());
-    }
-    const dir = state.memoryFs.get(dirName);
-    const existing = dir.get(fileName) ?? "";
-    const existingBytes = TEXT_ENCODER.encode(existing);
-    const combined = new Uint8Array(
-      existingBytes.byteLength + appendBytes.byteLength
-    );
-    combined.set(existingBytes, 0);
-    combined.set(appendBytes, existingBytes.byteLength);
-    dir.set(fileName, TEXT_DECODER.decode(combined));
-    return combined.byteLength;
+  if (!state.memoryFs.has(dirName)) {
+    state.memoryFs.set(dirName, new Map());
   }
-
-  const fileHandle = await resolveOpfsHandle(dirName, fileName, {
-    createDirs: false,
-    createFile: true,
-  });
-  if (!fileHandle) return 0;
-  const existingFile = await fileHandle.getFile();
-  const existingBytes = new Uint8Array(await existingFile.arrayBuffer());
+  const dir = state.memoryFs.get(dirName);
+  const existing = dir.get(fileName) ?? "";
+  const existingBytes = TEXT_ENCODER.encode(existing);
   const combined = new Uint8Array(
     existingBytes.byteLength + appendBytes.byteLength
   );
   combined.set(existingBytes, 0);
   combined.set(appendBytes, existingBytes.byteLength);
-  const writable = await fileHandle.createWritable({ keepExistingData: false });
-  await writable.write(combined);
-  await writable.close();
+  dir.set(fileName, TEXT_DECODER.decode(combined));
+
+  if (state.opfsAvailable) {
+    try {
+      const creds = await getOrCreateFallbackSliceCreds(dirName);
+      const relPath = `${dirName}/${fileName}`;
+      const blobName = await deriveOpaqueBlobName(creds.saltHex, relPath);
+      const root = await navigator.storage.getDirectory();
+      const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: true });
+      const envelope = await encryptSliceBytes(creds.key, combined, relPath);
+      const fh = await vaultDir.getFileHandle(blobName, { create: true });
+      const w = await fh.createWritable({ keepExistingData: false });
+      await w.write(envelope);
+      await w.close();
+    } catch {
+      // Fall back to in-memory mirror if OPFS write unavailable.
+    }
+  }
   return combined.byteLength;
 }
 
@@ -260,42 +317,51 @@ async function listOpfsSliceSnapshot() {
     snapshot[slice] = [];
   }
 
-  if (!state.opfsAvailable) {
-    for (const [dirName, filesMap] of state.memoryFs.entries()) {
-      snapshot[dirName] = [];
-      for (const [name, content] of filesMap.entries()) {
-        const size = TEXT_ENCODER.encode(content).byteLength;
-        snapshot[dirName].push({
-          dir: dirName,
-          name,
-          path: `${dirName}/${name}`,
-          size,
-          content,
-        });
-      }
+  if (state.swActive && state.vaultManifest.length === 0) {
+    const manifestRes = await sendSwMessage({ type: "GET_VAULT_MANIFEST" });
+    if (manifestRes?.ok && Array.isArray(manifestRes.manifest)) {
+      state.vaultManifest = manifestRes.manifest;
+    }
+  }
+
+  if (state.vaultManifest.length > 0) {
+    for (const item of state.vaultManifest) {
+      if (!snapshot[item.dir]) snapshot[item.dir] = [];
+      const fallbackContent = state.memoryFs.get(item.dir)?.get(item.name);
+      const isPrivate = item.dir === "private";
+      const displayContent = isPrivate
+        ? `[AES-256-GCM ENCRYPTED ON OPFS DISK]\nVault Blob: opfs://${VAULT_DIR_NAME}/${item.blobName}\nPlaintext size: ${item.plainBytes} B | Ciphertext envelope: ${item.cipherBytes} B\n(Directory & filename hidden via salted SHA-256; non-extractable key lives inside public/sw.js.)`
+        : fallbackContent ||
+          `[Encrypted in opfs://${VAULT_DIR_NAME}/${item.blobName} (${item.cipherBytes} B ciphertext)]\nUse Fetch /cap/.../notes.md to read decrypted bytes through Service Worker policy.`;
+      snapshot[item.dir].push({
+        dir: item.dir,
+        name: item.name,
+        path: item.path,
+        size: item.plainBytes,
+        blobName: item.blobName,
+        cipherBytes: item.cipherBytes,
+        content: displayContent,
+      });
+    }
+    for (const dirName of Object.keys(snapshot)) {
       snapshot[dirName].sort((a, b) => a.name.localeCompare(b.name));
     }
     return snapshot;
   }
 
-  const root = await navigator.storage.getDirectory();
-  for await (const [entryName, handle] of root.entries()) {
-    if (handle.kind !== "directory" || entryName.startsWith(".")) continue;
-    const files = [];
-    for await (const [fileName, fileHandle] of handle.entries()) {
-      if (fileHandle.kind !== "file") continue;
-      const file = await fileHandle.getFile();
-      const content = await file.text();
-      files.push({
-        dir: entryName,
-        name: fileName,
-        path: `${entryName}/${fileName}`,
-        size: file.size,
+  for (const [dirName, filesMap] of state.memoryFs.entries()) {
+    snapshot[dirName] = [];
+    for (const [name, content] of filesMap.entries()) {
+      const size = TEXT_ENCODER.encode(content).byteLength;
+      snapshot[dirName].push({
+        dir: dirName,
+        name,
+        path: `${dirName}/${name}`,
+        size,
         content,
       });
     }
-    files.sort((a, b) => a.name.localeCompare(b.name));
-    snapshot[entryName] = files;
+    snapshot[dirName].sort((a, b) => a.name.localeCompare(b.name));
   }
   return snapshot;
 }
@@ -579,7 +645,9 @@ async function refreshOpfsViews() {
                 el("span", { textContent: file.name }),
                 el("span", {
                   className: "mono-label",
-                  textContent: `${file.size} B`,
+                  textContent: file.blobName
+                    ? `${file.size} B · ${file.blobName.slice(0, 11)}…`
+                    : `${file.size} B`,
                 }),
               ]
             );
@@ -619,7 +687,9 @@ async function refreshOpfsViews() {
     for (const dirName of dirNames) {
       manifestObj[dirName] = (snapshot[dirName] || []).map((f) => ({
         path: f.path,
-        bytes: f.size,
+        blob: f.blobName ? `opfs://${VAULT_DIR_NAME}/${f.blobName}` : "memory",
+        plainBytes: f.size,
+        cipherBytes: f.cipherBytes || f.size,
         content: f.content,
       }));
     }
@@ -657,14 +727,47 @@ async function seedOpfsFromServer() {
 
   for (const file of payload.files) {
     state.fileSensitivity.set(file.path, file.sensitivity || "slice");
-    await writeOpfsFile(file.dir, file.name, file.content);
+    if (!state.memoryFs.has(file.dir)) {
+      state.memoryFs.set(file.dir, new Map());
+    }
+    // Keep only non-restricted fixture content in page fallback mirror; restricted slices stay encrypted inside SW OPFS vault.
+    state.memoryFs
+      .get(file.dir)
+      .set(file.name, file.dir === "private" ? "[Encrypted in SW AES-256-GCM OPFS vault]" : file.content);
+  }
+
+  if (state.swActive) {
+    const seeded = await sendSwMessage({
+      type: "SEED_ENCRYPTED_VAULT",
+      files: payload.files,
+    });
+    if (seeded?.ok && Array.isArray(seeded.manifest)) {
+      state.vaultManifest = seeded.manifest;
+      setPill(dom.vaultCryptoPill, "Vault: SW Encrypted OPFS (AES-256-GCM)", "ok");
+    } else if (state.opfsAvailable) {
+      state.vaultManifest = await seedFallbackEncryptedOpfs(payload.files);
+      setPill(dom.vaultCryptoPill, "Vault: Encrypted OPFS Fallback", "warn");
+    }
+  } else if (state.opfsAvailable) {
+    state.vaultManifest = await seedFallbackEncryptedOpfs(payload.files);
+    setPill(dom.vaultCryptoPill, "Vault: Encrypted OPFS Fallback", "warn");
+  } else {
+    state.vaultManifest = payload.files.map((file) => ({
+      path: file.path,
+      dir: file.dir,
+      name: file.name,
+      blobName: "memory-mirror",
+      plainBytes: TEXT_ENCODER.encode(file.content).byteLength,
+      cipherBytes: TEXT_ENCODER.encode(file.content).byteLength,
+      sensitivity: file.sensitivity || "slice",
+    }));
   }
 
   if (!state.selectedPreviewPath) {
     const notes = payload.files.find((f) => f.path === "workspace/notes.md");
     if (notes) {
       state.selectedPreviewPath = notes.path;
-      dom.opfsPreviewLabel.textContent = `OPFS host preview: ${notes.path} (${TEXT_ENCODER.encode(notes.content).byteLength} bytes)`;
+      dom.opfsPreviewLabel.textContent = `OPFS logical preview: ${notes.path} (${TEXT_ENCODER.encode(notes.content).byteLength} bytes)`;
       dom.opfsPreviewCode.textContent = notes.content;
     }
   }
@@ -1304,6 +1407,177 @@ function runSafeAction(fn) {
     });
 }
 
+async function enumerateRawOpfsFromPage() {
+  if (!state.opfsAvailable || !navigator.storage?.getDirectory) {
+    dom.attackLabOutput.textContent =
+      "navigator.storage.getDirectory() is unavailable in this browser context.";
+    return;
+  }
+  if (state.vaultManifest.length === 0) {
+    await seedOpfsFromServer();
+  }
+  const root = await navigator.storage.getDirectory();
+  const lines = [
+    "[Direct Same-Origin OPFS Enumeration: navigator.storage.getDirectory()]",
+    "Note: Any script in the SAME origin can list OPFS filenames directly — which is why untrusted code must sit in an opaque-origin sandbox, and data on disk must be salted-hashed & encrypted.",
+    "",
+  ];
+  let topDirCount = 0;
+  for await (const [dirName, handle] of root.entries()) {
+    topDirCount += 1;
+    if (handle.kind !== "directory") {
+      lines.push(`file: ${dirName}`);
+      continue;
+    }
+    const entries = [];
+    for await (const [childName, childHandle] of handle.entries()) {
+      if (childHandle.kind !== "file") continue;
+      const f = await childHandle.getFile();
+      const head = new Uint8Array(await f.slice(0, 48).arrayBuffer());
+      entries.push({ childName, size: f.size, hex: formatHexPreview(head, 32) });
+    }
+    entries.sort((a, b) => a.childName.localeCompare(b.childName));
+    lines.push(`dir: opfs://${dirName}/ (${entries.length} entries)`);
+    for (const item of entries) {
+      lines.push(`  - ${item.childName} (${item.size} B) -> ${item.hex}`);
+    }
+  }
+  if (topDirCount === 0) {
+    lines.push("(OPFS root is empty — click Seed OPFS first.)");
+  }
+  dom.attackLabOutput.textContent = lines.join("\n");
+}
+
+async function runOpaqueSandboxConsumer() {
+  if (!dom.sandboxFrame?.contentWindow) {
+    dom.attackLabOutput.textContent = "Opaque sandbox iframe is not mounted.";
+    return;
+  }
+  if (state.vaultManifest.length === 0) {
+    await seedOpfsFromServer();
+  }
+  const token = await ensureWorkspaceReadOnlyToken();
+  const runId = `sb_${Date.now().toString(16)}`;
+  const channel = new MessageChannel();
+
+  channel.port1.onmessage = async (event) => {
+    const req = event.data;
+    if (!req || req.type !== "CAP_FETCH") return;
+    let result;
+    try {
+      if (state.swActive) {
+        const wirePath = buildCapabilityWirePath(token.id, req.relativePath);
+        const resp = await fetch(wirePath, { cache: "no-store" });
+        result = {
+          status: resp.status,
+          code: resp.headers.get("X-Cap-Code") || "UNKNOWN",
+          decision: resp.headers.get("X-Cap-Decision") || "UNKNOWN",
+          bodyText: await resp.text(),
+        };
+      } else {
+        const fb = await evaluateDirectlyViaPolicyFallback({
+          tokenId: token.id,
+          method: "GET",
+          relativePath: req.relativePath,
+          bodyText: "",
+        });
+        result = {
+          status: fb.status,
+          code: fb.code,
+          decision: fb.status === 200 ? "ALLOW" : "DENY",
+          bodyText: dom.probeResponseBody.textContent || "",
+        };
+      }
+    } catch (err) {
+      result = {
+        status: 500,
+        code: "PROXY_ERROR",
+        decision: "DENY",
+        bodyText: err instanceof Error ? err.message : String(err),
+      };
+    }
+    channel.port1.postMessage({
+      type: "CAP_RESPONSE",
+      requestId: req.requestId,
+      result,
+    });
+  };
+  if (typeof channel.port1.start === "function") channel.port1.start();
+
+  const reportPromise = new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      window.removeEventListener("message", onReport);
+      resolve(null);
+    }, 3500);
+    const onReport = (ev) => {
+      if (!ev.data || ev.data.type !== "SANDBOX_PROBE_REPORT" || ev.data.runId !== runId) {
+        return;
+      }
+      clearTimeout(timer);
+      window.removeEventListener("message", onReport);
+      resolve(ev.data.report);
+    };
+    window.addEventListener("message", onReport);
+  });
+
+  dom.sandboxFrame.contentWindow.postMessage(
+    { type: "RUN_SANDBOX_PROBES", runId, tokenLabel: token.label },
+    "*",
+    [channel.port2]
+  );
+
+  const report = await reportPromise;
+  if (!report) {
+    dom.attackLabOutput.textContent = "Timed out waiting for opaque sandbox iframe response.";
+    return;
+  }
+  dom.attackLabOutput.textContent = JSON.stringify(report, null, 2);
+  dom.tryFeedback.textContent = `Opaque sandbox (${report.iframeOrigin}): direct OPFS -> ${report.opfsProbe?.errorName || "blocked"}; cap notes.md -> ${report.allowedRead?.status}; traversal -> ${report.escapeProbe?.status}`;
+}
+
+async function testCrossSliceKeyMismatch() {
+  if (state.vaultManifest.length === 0) {
+    await seedOpfsFromServer();
+  }
+  let res = null;
+  if (state.swActive) {
+    res = await sendSwMessage({ type: "TEST_CROSS_SLICE_DECRYPT" });
+  } else if (state.opfsAvailable) {
+    const meta = state.vaultManifest.find((m) => m.path === "private/payroll.csv");
+    if (meta) {
+      const workspaceCreds = await getOrCreateFallbackSliceCreds("workspace");
+      const root = await navigator.storage.getDirectory();
+      const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: false });
+      const rawBytes = new Uint8Array(
+        await (await (await vaultDir.getFileHandle(meta.blobName, { create: false })).getFile()).arrayBuffer()
+      );
+      try {
+        await decryptSliceBytes(workspaceCreds.key, rawBytes, "private/payroll.csv");
+      } catch (err) {
+        res = {
+          ok: false,
+          rejectedAsExpected: true,
+          targetPath: "private/payroll.csv",
+          blobId: meta.blobName,
+          attemptedKeySlice: "workspace",
+          ciphertextBytes: rawBytes.byteLength,
+          ciphertextHex: formatHexPreview(rawBytes, 40),
+          errorName: err && typeof err === "object" && "name" in err ? String(err.name) : "OperationError",
+          errorMessage: "AES-GCM authentication tag rejected decryption with workspace slice key.",
+        };
+      }
+    }
+  }
+  dom.attackLabOutput.textContent = JSON.stringify(
+    res || { error: "Encrypted OPFS vault unavailable in this context." },
+    null,
+    2
+  );
+  if (res?.rejectedAsExpected) {
+    dom.tryFeedback.textContent = `Cross-slice decrypt of ${res.blobId} with workspace key failed cleanly (${res.errorName}).`;
+  }
+}
+
 function wireEventListeners() {
   dom.probeMethod.addEventListener("change", updateBodyFieldVisibility);
   dom.probeBody.addEventListener("input", updateBodyCounter);
@@ -1335,6 +1609,18 @@ function wireEventListeners() {
 
   dom.refreshManifestBtn.addEventListener("click", () => {
     runSafeAction(() => refreshOpfsViews());
+  });
+
+  dom.probeRawOpfsBtn.addEventListener("click", () => {
+    runSafeAction(() => enumerateRawOpfsFromPage());
+  });
+
+  dom.probeSandboxBtn.addEventListener("click", () => {
+    runSafeAction(() => runOpaqueSandboxConsumer());
+  });
+
+  dom.probeKeyMismatchBtn.addEventListener("click", () => {
+    runSafeAction(() => testCrossSliceKeyMismatch());
   });
 
   dom.mintForm.addEventListener("submit", (event) => {

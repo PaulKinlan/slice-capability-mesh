@@ -110,6 +110,43 @@ function jsonResponse(
   return new Response(serialized, { status, headers });
 }
 
+function renderSandboxConsumerHtml(): string {
+  return [
+    "<!DOCTYPE html>",
+    '<html lang="en">',
+    "<head>",
+    '  <meta charset="utf-8">',
+    '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+    "  <title>Opaque Sandbox Consumer — Slice Capability Mesh</title>",
+    '  <link rel="stylesheet" href="/sandbox-consumer.css">',
+    '  <script type="module" src="/sandbox-consumer.js"></script>',
+    "</head>",
+    "<body>",
+    '  <div class="sandbox-wrap">',
+    '    <div class="sandbox-head">',
+    '      <span class="sandbox-title">Opaque-Origin Untrusted Plugin (&lt;iframe sandbox="allow-scripts"&gt;)</span>',
+    '      <span id="sandbox-origin" class="sandbox-origin">window.origin = checking...</span>',
+    "    </div>",
+    '    <pre id="sandbox-output" class="sandbox-pre" tabindex="0">Initializing opaque sandbox consumer...</pre>',
+    "  </div>",
+    "</body>",
+    "</html>",
+  ].join("\n");
+}
+
+function buildSandboxCsp(origin: string): string {
+  return [
+    "default-src 'none'",
+    `script-src ${origin}`,
+    `style-src ${origin}`,
+    "connect-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self' https://aifoc.us https://*.aifoc.us http://localhost:* http://127.0.0.1:*",
+  ].join("; ");
+}
+
 async function handleAuditEcho(request: Request): Promise<Response> {
   if (request.method !== "POST") {
     return jsonResponse(
@@ -234,6 +271,27 @@ export default {
         );
       }
 
+      if (pathname === "/sandbox-consumer") {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return jsonResponse(
+            { ok: false, error: "Method not allowed" },
+            405,
+            { Allow: "GET, HEAD" }
+          );
+        }
+        const headers = new Headers({
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Content-Security-Policy": buildSandboxCsp(url.origin),
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+        });
+        return new Response(
+          request.method === "HEAD" ? null : renderSandboxConsumerHtml(),
+          { status: 200, headers }
+        );
+      }
+
       if (pathname === "/api/default-files") {
         if (request.method !== "GET" && request.method !== "HEAD") {
           return jsonResponse(
@@ -291,7 +349,12 @@ export default {
       const assetResponse = await env.ASSETS.fetch(request);
       const headers = new Headers(assetResponse.headers);
       applySecurityHeaders(headers, false);
-      if (pathname === "/sw.js" || pathname === "/lib/cap-policy.js") {
+      if (
+        pathname === "/sw.js" ||
+        pathname === "/lib/cap-policy.js" ||
+        pathname === "/lib/vault-crypto.js" ||
+        pathname === "/sandbox-consumer.js"
+      ) {
         headers.set("Cache-Control", "no-cache");
       }
       return new Response(
