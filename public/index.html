@@ -364,6 +364,13 @@
         <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
         <h2>What You Actually Write With This Pattern</h2>
         <p class="blueprint-intro">Replacing origin-wide ambient storage globals with capability URLs (<code>/cap/&lt;token&gt;/&lt;path&gt;</code>) mediated locally by a Service Worker over isolated Origin Private File System directory handles.</p>
+        <div class="blueprint-files" aria-label="Real implementation source files">
+          <span class="blueprint-files-label">Real source files:</span>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/lib/cap-policy.js" target="_blank" rel="noopener noreferrer">public/lib/cap-policy.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/slice-capability-mesh/blob/main/public/sw.js" target="_blank" rel="noopener noreferrer">public/sw.js</a>
+        </div>
       </div>
       <div class="blueprint-compare">
         <div class="blueprint-col">
@@ -390,6 +397,62 @@ const res = await fetch(`/cap/${sliceToken}/notes.md`, { method: "GET" });
 await fetch(`/cap/${sliceToken}/../private/payroll.csv`, { method: "POST" });</code></pre>
         </div>
       </div>
+      <details class="blueprint-details blueprint-setup" open>
+        <summary>Complete Page Setup: Real Definition, HTML Markup &amp; Wiring</summary>
+        <p class="blueprint-setup-note">End-to-end wiring from <code>public/index.html</code>, <code>public/lib/cap-policy.js</code>, <code>public/app.js</code>, and <code>public/sw.js</code>: the page seeds OPFS slices from <code>/api/default-files</code>, registers the module Service Worker at <code>/sw.js</code>, syncs capability token records over <code>MessageChannel</code>, and enforces slice bounds locally on every <code>fetch("/cap/...")</code>.</p>
+        <pre class="code-view blueprint-code" tabindex="0"><code>&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
+&lt;form id="mint-form"&gt;
+  &lt;select id="mint-dir" name="allowedDir"&gt;&lt;option value="workspace"&gt;workspace/&lt;/option&gt;&lt;/select&gt;
+  &lt;select id="mint-mode" name="mode"&gt;&lt;option value="read-only"&gt;read-only&lt;/option&gt;&lt;/select&gt;
+  &lt;input id="mint-max-uses" name="maxUses" type="number" value="5"&gt;
+  &lt;input id="mint-ttl" name="ttlSeconds" type="number" value="300"&gt;
+&lt;/form&gt;
+&lt;form id="probe-form"&gt;&lt;select id="probe-token"&gt;&lt;/select&gt;&lt;input id="probe-path" value="notes.md"&gt;&lt;/form&gt;
+&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
+
+// 2. Concrete Capability Token Record &amp; Policy Constants (public/app.js &amp; public/lib/cap-policy.js)
+export const CAPABILITY_MODES = Object.freeze(["read-only", "read-append"]);
+export const DEFAULT_SLICES = Object.freeze(["workspace", "shared", "private"]);
+export const DEFAULT_MAX_APPEND_BYTES = 4096;
+const tokenRecord = {
+  id: generateSecureTokenId(),
+  label: String(label || "").trim() || `${dirValidation.slice}-${mode}`,
+  allowedDir: dirValidation.slice,
+  mode: mode === "read-append" ? "read-append" : "read-only",
+  createdAt: now,
+  expiresAt: now + Math.max(5, Number(ttlSeconds) || 300) * 1000,
+  maxUses: Math.max(1, Math.min(100, Math.floor(Number(maxUses) || 5))),
+  uses: 0,
+  revoked: false,
+  maxAppendBytes: Math.max(16, Math.min(65536, Math.floor(Number(maxAppendBytes) || DEFAULT_MAX_APPEND_BYTES))),
+};
+
+// 3. OPFS Seeding, Service Worker Registration &amp; handleCapabilityFetch() Wiring
+const payload = await (await fetch("/api/default-files")).json();
+const root = await navigator.storage.getDirectory();
+for (const file of payload.files) {
+  const dir = await root.getDirectoryHandle(file.dir, { create: true });
+  const fh = await dir.getFileHandle(file.name, { create: true });
+  const w = await fh.createWritable({ keepExistingData: false });
+  await w.write(file.content); await w.close();
+}
+await navigator.serviceWorker.register("/sw.js", { type: "module", scope: "/" });
+await sendSwMessage({ type: "UPSERT_TOKEN", token: tokenRecord }); // MessageChannel port transfer
+
+// public/sw.js — handleCapabilityFetch(request) inside FetchEvent:
+const parsed = parseCapabilityUrl(request.url);
+const decision = evaluateCapabilityRequest({
+  tokenRecord: registryMap.get(parsed.token), method: request.method.toUpperCase(),
+  relativePath: parsed.relativePath, bodyBytes: bodyBytes.byteLength, nowMs: Date.now(),
+  maxAppendBytes: tokenRecord?.maxAppendBytes ?? DEFAULT_MAX_APPEND_BYTES,
+});
+if (decision.allowed) {
+  tokenRecord.uses += 1;
+  await persistRegistryToOpfs();
+  const sliceDir = await openOpfsDirectory(await self.navigator.storage.getDirectory(), [...decision.allowedDir.split("/"), ...decision.segments.slice(0, -1)]);
+  const file = await (await sliceDir.getFileHandle(decision.segments.at(-1), { create: false })).getFile();
+}</code></pre>
+      </details>
       <details class="blueprint-details" open>
         <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
         <pre class="code-view blueprint-code" tabindex="0"><code>// public/sw.js — FetchEvent intercepts /cap/* locally before hitting origin
