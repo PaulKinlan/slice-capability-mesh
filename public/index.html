@@ -44,11 +44,11 @@
       <div class="why-callout-grid">
         <div class="why-callout-item">
           <span class="why-label">Confirm signal</span>
-          <p>Opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code> throws <code>SecurityError</code> on <code>navigator.storage.getDirectory()</code>, page disk enumeration shows only <code>blob-&lt;hash&gt;.enc</code> envelopes, and cross-slice decryption rejects with <code>OperationError</code>.</p>
+          <p>Opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code> throws <code>SecurityError</code> on <code>navigator.storage.getDirectory()</code>, raw OPFS disk listing shows only <code>blob-&lt;hash&gt;.enc</code> envelopes, and cross-slice decryption rejects with <code>OperationError</code>.</p>
         </div>
         <div class="why-callout-item">
-          <span class="why-label">Falsify signal</span>
-          <p>Any same-origin script can reconstruct slice contents or enumerate plaintext directory names directly from <code>navigator.storage.getDirectory()</code> without holding the non-extractable slice key.</p>
+          <span class="why-label">Boundary limit (Attack #4)</span>
+          <p>Within the <em>same</em> origin, page scripts share IndexedDB (<code>slice-vault-keystore</code>) and Service Worker messaging—so same-origin scripts can decrypt <code>private/payroll.csv</code> directly. Opaque-origin sandboxing (<code>sandbox="allow-scripts"</code>) is what enforces the isolation boundary.</p>
         </div>
         <div class="why-callout-item">
           <span class="why-label">What to try first</span>
@@ -108,7 +108,7 @@
         <div>
           <h2 id="attack-lab-heading">OPFS Encryption &amp; Opaque Sandbox Attack Lab</h2>
           <p class="panel-sub">
-            Because any script in the same origin can call <code>navigator.storage.getDirectory()</code> directly, this vault adds <strong>(1) salted SHA-256 blob filenames + per-slice non-extractable AES-256-GCM encryption inside <code>public/sw.js</code></strong> and <strong>(2) opaque-origin isolation (<code>&lt;iframe sandbox="allow-scripts"&gt;</code>)</strong> so untrusted plugins cannot enumerate OPFS at all.
+            Compare all four boundaries directly: <strong>(1)</strong> raw OPFS disk listing shows salted <code>blob-&lt;hash&gt;.enc</code> files, <strong>(2)</strong> an opaque-origin <code>&lt;iframe sandbox="allow-scripts"&gt;</code> is blocked from OPFS &amp; IndexedDB with <code>SecurityError</code> and can only request files over a transferred <code>MessageChannel</code> port, <strong>(3)</strong> wrong-slice AES-256-GCM decryption rejects with <code>OperationError</code>, and <strong>(4)</strong> a <em>same-origin</em> script can open shared IndexedDB (<code>slice-vault-keystore</code>) and decrypt <code>private/payroll.csv</code>—proving why opaque-origin isolation is mandatory.
           </p>
         </div>
         <span id="vault-crypto-pill" class="pill pill-ok">Vault: AES-256-GCM + Opaque Hash</span>
@@ -118,6 +118,7 @@
         <button type="button" id="probe-raw-opfs-btn" class="secondary-btn">1. Enumerate Raw OPFS From Page</button>
         <button type="button" id="probe-sandbox-btn" class="primary-btn">2. Run Opaque-Origin Sandbox Consumer</button>
         <button type="button" id="probe-key-mismatch-btn" class="secondary-btn">3. Test Cross-Slice Key Mismatch</button>
+        <button type="button" id="probe-same-origin-idb-btn" class="danger-btn">4. Same-Origin IDB Key + OPFS Decrypt Risk</button>
       </div>
 
       <div class="attack-grid">
@@ -395,17 +396,17 @@
         <div class="arch-zone-label">Inside Browser Origin · File bytes never leave the device</div>
         <div class="arch-flow">
           <section class="arch-node arch-node-client" aria-label="Client caller">
-            <span class="arch-node-tag">Caller</span>
-            <h3 class="arch-node-title">Page or Sandbox Frame</h3>
-            <code class="arch-code-pill">fetch("/cap/&lt;tok&gt;/notes.md")</code>
+            <span class="arch-node-tag">Two Call Paths</span>
+            <h3 class="arch-node-title">Opaque Sandbox Frame &amp; Host Proxy</h3>
+            <code class="arch-code-pill">Opaque iframe -&gt; MessageChannel -&gt; Host fetch("/cap/&lt;tok&gt;/...")</code>
             <ul class="arch-bullets">
-              <li>Opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code> has no OPFS API access</li>
-              <li>No direct <code>private/</code> directory handle or slice key</li>
+              <li><strong>Opaque path:</strong> <code>&lt;iframe sandbox="allow-scripts"&gt;</code> (<code>origin === "null"</code>, <code>connect-src 'none'</code>) cannot access OPFS, IDB, or <code>sw.js</code> directly; it sends <code>CAP_FETCH</code> over a transferred <code>MessageChannel</code> port to the host proxy</li>
+              <li><strong>Same-origin path:</strong> Controlled host page calls <code>fetch("/cap/&lt;tok&gt;/notes.md")</code> into <code>public/sw.js</code> (same-origin scripts share IDB, so opaque sandboxing enforces the real boundary)</li>
             </ul>
           </section>
 
           <div class="arch-connector" aria-hidden="true">
-            <span class="arch-edge-label">FetchEvent</span>
+            <span class="arch-edge-label">MessageChannel + FetchEvent</span>
             <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
               <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>

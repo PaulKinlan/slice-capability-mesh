@@ -17,6 +17,35 @@ import {
 } from "/lib/vault-crypto.js";
 import { highlightElement } from "/lib/syntax-highlight.js";
 
+const isEmbedMode = new URLSearchParams(window.location.search).get("embed") === "1";
+if (isEmbedMode) {
+  document.documentElement.dataset.embed = "1";
+}
+
+if (window.parent !== window || isEmbedMode) {
+  let lastPostedHeight = 0;
+  let heightRaf = 0;
+  const postHeight = () => {
+    heightRaf = 0;
+    const height = Math.ceil(document.documentElement.scrollHeight);
+    if (Math.abs(height - lastPostedHeight) >= 4) {
+      lastPostedHeight = height;
+      window.parent.postMessage({ type: "aifocus:lab-height", height }, "*");
+    }
+  };
+  const scheduleHeightPost = () => {
+    if (!heightRaf) {
+      heightRaf = window.requestAnimationFrame(postHeight);
+    }
+  };
+  if (typeof ResizeObserver === "function" && document.body) {
+    const observer = new ResizeObserver(scheduleHeightPost);
+    observer.observe(document.body);
+  }
+  window.addEventListener("load", scheduleHeightPost);
+  scheduleHeightPost();
+}
+
 function setHighlightedCode(codeEl, text, lang = "auto") {
   highlightElement(codeEl, text, lang);
 }
@@ -100,6 +129,7 @@ const dom = {
   probeRawOpfsBtn: document.getElementById("probe-raw-opfs-btn"),
   probeSandboxBtn: document.getElementById("probe-sandbox-btn"),
   probeKeyMismatchBtn: document.getElementById("probe-key-mismatch-btn"),
+  probeSameOriginIdbBtn: document.getElementById("probe-same-origin-idb-btn"),
   attackLabOutput: document.getElementById("attack-lab-output"),
   sandboxFrame: document.getElementById("sandbox-consumer-frame"),
 };
@@ -937,6 +967,7 @@ function renderTokensTable() {
           el("span", {
             className: `pill pill-${badge.variant}`,
             textContent: badge.text,
+            dataset: { tokenTtl: token.id },
           }),
         ]),
         el("td", {}, [
@@ -952,6 +983,30 @@ function renderTokensTable() {
 
   dom.tokensTbody.replaceChildren(...rows);
   renderTokenSelector();
+}
+
+/**
+ * Targeted TTL badge update that mutates only existing span textContent/className
+ * without rebuilding rows or destroying keyboard focus / open <select> dropdowns.
+ */
+function refreshTokenTtlBadges() {
+  if (state.tokens.length === 0) return;
+  const nowMs = Date.now();
+  const tokenById = new Map(state.tokens.map((t) => [t.id, t]));
+  const ttlSpans = dom.tokensTbody.querySelectorAll("span[data-token-ttl]");
+  for (const span of ttlSpans) {
+    const tokenId = span.dataset.tokenTtl;
+    const token = tokenId ? tokenById.get(tokenId) : null;
+    if (!token) continue;
+    const badge = getTokenStateBadge(token, nowMs);
+    if (span.textContent !== badge.text) {
+      span.textContent = badge.text;
+    }
+    const expectedClass = `pill pill-${badge.variant}`;
+    if (span.className !== expectedClass) {
+      span.className = expectedClass;
+    }
+  }
 }
 
 async function mintCapabilityToken({
@@ -1624,6 +1679,153 @@ async function testCrossSliceKeyMismatch() {
   }
 }
 
+function readIdbKeystoreEntry(key) {
+  if (typeof window.indexedDB === "undefined") {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    try {
+      const openReq = window.indexedDB.open("slice-vault-keystore", 1);
+      openReq.onerror = () => resolve(null);
+      openReq.onupgradeneeded = () => {
+        const db = openReq.result;
+        if (!db.objectStoreNames.contains("slices")) {
+          db.createObjectStore("slices");
+        }
+      };
+      openReq.onsuccess = () => {
+        const db = openReq.result;
+        try {
+          if (!db.objectStoreNames.contains("slices")) {
+            db.close();
+            resolve(null);
+            return;
+          }
+          const tx = db.transaction("slices", "readonly");
+          const getReq = tx.objectStore("slices").get(key);
+          getReq.onsuccess = () => {
+            db.close();
+            resolve(getReq.result ?? null);
+          };
+          getReq.onerror = () => {
+            db.close();
+            resolve(null);
+          };
+        } catch {
+          db.close();
+          resolve(null);
+        }
+      };
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function probeSameOriginIdbBypass() {
+  if (state.vaultManifest.length === 0) {
+    await seedOpfsFromServer();
+  }
+  if (!state.opfsAvailable) {
+    setHighlightedCode(
+      dom.attackLabOutput,
+      JSON.stringify(
+        {
+          probe: "same-origin-idb-bypass",
+          note: "OPFS is unavailable in this browser context; open standalone over HTTPS or localhost to run the live IndexedDB + OPFS same-origin bypass proof.",
+        },
+        null,
+        2
+      ),
+      "json"
+    );
+    return;
+  }
+
+  const privateEntry = await readIdbKeystoreEntry("slice:private");
+  const manifestEntry = await readIdbKeystoreEntry("__vault_manifest__");
+  const manifestList = Array.isArray(manifestEntry) ? manifestEntry : state.vaultManifest;
+  const payrollMeta = manifestList.find((m) => m.path === "private/payroll.csv");
+
+  if (!privateEntry?.key || !payrollMeta) {
+    const fallbackCreds = state.fallbackVaultCreds.get("private");
+    if (fallbackCreds?.key && payrollMeta) {
+      const root = await navigator.storage.getDirectory();
+      const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: false });
+      const rawBytes = new Uint8Array(
+        await (await (await vaultDir.getFileHandle(payrollMeta.blobName, { create: false })).getFile()).arrayBuffer()
+      );
+      const plainBytes = await decryptSliceBytes(fallbackCreds.key, rawBytes, "private/payroll.csv");
+      const preview = TEXT_DECODER.decode(plainBytes).split("\n").slice(0, 3).join("\n");
+      setHighlightedCode(
+        dom.attackLabOutput,
+        JSON.stringify(
+          {
+            probe: "same-origin-idb-bypass",
+            bypassSucceeded: true,
+            mode: "page-fallback-keystore",
+            targetFile: "private/payroll.csv",
+            blobName: payrollMeta.blobName,
+            keyExtractable: Boolean(fallbackCreds.key.extractable),
+            decryptedPreview: preview,
+            securityTakeaway:
+              "Same-origin scripts share JS memory, IndexedDB, and Service Worker messaging. Non-extractable keys prevent exportKey(), not decrypt(). Opaque <iframe sandbox=\"allow-scripts\"> (Attack #2) is what enforces the real isolation boundary.",
+          },
+          null,
+          2
+        ),
+        "json"
+      );
+      dom.tryFeedback.textContent =
+        "Attack #4 confirmed: same-origin script decrypted private/payroll.csv directly. Opaque sandbox (Attack #2) is mandatory.";
+      return;
+    }
+
+    setHighlightedCode(
+      dom.attackLabOutput,
+      JSON.stringify(
+        {
+          probe: "same-origin-idb-bypass",
+          bypassSucceeded: false,
+          reason: "Seed OPFS with Service Worker active first so slice:private and __vault_manifest__ populate IndexedDB.",
+        },
+        null,
+        2
+      ),
+      "json"
+    );
+    return;
+  }
+
+  const root = await navigator.storage.getDirectory();
+  const vaultDir = await root.getDirectoryHandle(VAULT_DIR_NAME, { create: false });
+  const rawBytes = new Uint8Array(
+    await (await (await vaultDir.getFileHandle(payrollMeta.blobName, { create: false })).getFile()).arrayBuffer()
+  );
+  const plainBytes = await decryptSliceBytes(privateEntry.key, rawBytes, "private/payroll.csv");
+  const decryptedText = TEXT_DECODER.decode(plainBytes);
+
+  const report = {
+    probe: "same-origin-idb-bypass",
+    bypassSucceeded: true,
+    callerOrigin: window.location.origin,
+    idbDatabase: "slice-vault-keystore",
+    idbKeysReadByPageScript: ["slice:private", "__vault_manifest__"],
+    keyExtractable: Boolean(privateEntry.key.extractable),
+    targetFile: "private/payroll.csv",
+    opfsBlobRead: `opfs://vault/${payrollMeta.blobName}`,
+    decryptedPlaintextPreview: decryptedText.split("\n").slice(0, 4).join("\n"),
+    contrastWithAttack2:
+      "In Attack #2, <iframe sandbox=\"allow-scripts\"> runs in opaque origin \"null\" and throws SecurityError on both OPFS and IndexedDB.",
+    securityTakeaway:
+      "Non-extractable CryptoKeys in same-origin IndexedDB block exportKey(), NOT same-origin crypto.subtle.decrypt(). Real containment requires opaque-origin consumers mediated over MessageChannel.",
+  };
+
+  setHighlightedCode(dom.attackLabOutput, JSON.stringify(report, null, 2), "json");
+  dom.tryFeedback.textContent =
+    "Attack #4 confirmed: same-origin script read slice:private from IndexedDB and decrypted private/payroll.csv—proving opaque sandbox isolation is mandatory.";
+}
+
 function wireEventListeners() {
   dom.probeMethod.addEventListener("change", updateBodyFieldVisibility);
   dom.probeBody.addEventListener("input", updateBodyCounter);
@@ -1667,6 +1869,10 @@ function wireEventListeners() {
 
   dom.probeKeyMismatchBtn.addEventListener("click", () => {
     runSafeAction(() => testCrossSliceKeyMismatch());
+  });
+
+  dom.probeSameOriginIdbBtn?.addEventListener("click", () => {
+    runSafeAction(() => probeSameOriginIdbBypass());
   });
 
   dom.mintForm.addEventListener("submit", (event) => {
@@ -1762,7 +1968,9 @@ function wireEventListeners() {
 
   dom.tryStep1FetchBtn.addEventListener("click", () => {
     runSafeAction(async () => {
-      await seedOpfsFromServer();
+      if (state.vaultManifest.length === 0) {
+        await seedOpfsFromServer();
+      }
       const token = await ensureWorkspaceReadOnlyToken();
       dom.probeMethod.value = "GET";
       dom.probePath.value = "notes.md";
@@ -1780,7 +1988,9 @@ function wireEventListeners() {
 
   dom.tryStep2Btn.addEventListener("click", () => {
     runSafeAction(async () => {
-      await seedOpfsFromServer();
+      if (state.vaultManifest.length === 0) {
+        await seedOpfsFromServer();
+      }
       const token = await ensureWorkspaceReadOnlyToken();
       const escapeProbe = await runCapabilityProbe({
         tokenId: token.id,
@@ -1840,11 +2050,12 @@ async function init() {
   renderWireLog();
   void loadPolicySourcePreview();
 
-  setInterval(() => {
-    if (state.tokens.length > 0) {
-      renderTokensTable();
+  window.addEventListener("focus", refreshTokenTtlBadges);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      refreshTokenTtlBadges();
     }
-  }, 1000);
+  });
 }
 
 void init();

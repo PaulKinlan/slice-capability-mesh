@@ -199,8 +199,17 @@ describe("Cloudflare Edge Worker routes", () => {
 
     assert.equal(/<text\b/i.test(figure), false, "Diagram must not use fixed-coordinate <text> inside <svg>");
     assert.equal(/\sstyle=/i.test(figure), false, "Diagram must not use inline style attributes");
+    assert.match(figure, /MessageChannel/);
     assert.match(css, /container:\s*arch-diagram\s*\/\s*inline-size/);
     assert.match(css, /@container\s+arch-diagram\s*\(min-width:\s*880px\)/);
     assert.equal(/\.diagram-card\s+svg\s*\{/.test(css), false, "styles.css must not stretch .diagram-card svg to 100%");
+  });
+
+  it("includes Attack #4 same-origin IDB probe, removes focus-destroying setInterval, and omits dead public/_headers", () => {
+    const html = fs.readFileSync(path.join(root, "public/index.html"), "utf8");
+    const appJs = fs.readFileSync(path.join(root, "public/app.js"), "utf8");
+    assert.match(html, /id="probe-same-origin-idb-btn"/);
+    assert.equal(/\bsetInterval\s*\(/.test(appJs), false, "app.js must not use focus-destroying setInterval polling");
+    assert.equal(fs.existsSync(path.join(root, "public/_headers")), false, "dead public/_headers must be removed");
   });
 });
