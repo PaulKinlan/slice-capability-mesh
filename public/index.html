@@ -33,26 +33,26 @@
 
   <main class="container page-main">
     <section class="hero" aria-labelledby="page-title">
-      <p class="kicker">Origin Capability Broker · OPFS + Service Worker FetchEvent</p>
+      <p class="kicker">Scoped Browser Storage · OPFS + Service Worker Capability URLs</p>
       <h1 id="page-title">Slice Capability Mesh</h1>
       <p class="lede">
-        <strong>Problem &amp; Hypothesis:</strong> Granting scripts ambient origin storage (<code>localStorage</code>, <code>IndexedDB</code>, or root OPFS) exposes sibling private folders. A Service Worker <code>/cap/&lt;token&gt;/&lt;path&gt;</code> broker keeps storage scoped per task <em>only</em> when untrusted consumers run in opaque origins and OPFS blobs are encrypted per slice behind salted hashed names.
+        Normal browser storage (<a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage" target="_blank" rel="noopener noreferrer"><code>localStorage</code></a>, <a href="https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API" target="_blank" rel="noopener noreferrer"><code>IndexedDB</code></a>, or root <a href="https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system" target="_blank" rel="noopener noreferrer">OPFS</a>) is all-or-nothing: any script running on your origin can read every folder. This lab tests a local <a href="https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API" target="_blank" rel="noopener noreferrer">Service Worker</a> broker that mints short-lived, revocable <code>/cap/&lt;token&gt;/&lt;path&gt;</code> URLs over <a href="https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/encrypt#aes-gcm" target="_blank" rel="noopener noreferrer">AES-256-GCM</a> encrypted OPFS files—and proves why untrusted consumers still need an opaque <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox" target="_blank" rel="noopener noreferrer"><code>&lt;iframe sandbox="allow-scripts"&gt;</code></a> to lock out sibling folders.
       </p>
     </section>
 
-    <section class="why-callout" aria-label="Falsifiable hypothesis signals and starting steps">
+    <section class="why-callout" aria-label="Why this matters, what it opens up, and how the tests work">
       <div class="why-callout-grid">
         <div class="why-callout-item">
-          <span class="why-label">Confirm signal</span>
-          <p>Opaque <code>&lt;iframe sandbox="allow-scripts"&gt;</code> throws <code>SecurityError</code> on <code>navigator.storage.getDirectory()</code>, raw OPFS disk listing shows only <code>blob-&lt;hash&gt;.enc</code> envelopes, and cross-slice decryption rejects with <code>OperationError</code>.</p>
+          <span class="why-label">Why this matters</span>
+          <p>When a browser app runs plugins, extensions, or local AI tasks, handing out origin storage exposes unrelated private files. Even encrypted blobs stay exposed to same-origin scripts that share <code>IndexedDB</code> (tested directly in Attack #4)—so true folder isolation requires pairing encrypted slices with an opaque-origin sandbox.</p>
         </div>
         <div class="why-callout-item">
-          <span class="why-label">Boundary limit (Attack #4)</span>
-          <p>Within the <em>same</em> origin, page scripts share IndexedDB (<code>slice-vault-keystore</code>) and Service Worker messaging—so same-origin scripts can decrypt <code>private/payroll.csv</code> directly. Opaque-origin sandboxing (<code>sandbox="allow-scripts"</code>) is what enforces the isolation boundary.</p>
+          <span class="why-label">What this opens up</span>
+          <p>Per-task, least-privilege local files directly inside a browser tab: hand an untrusted widget a read-only or append-only URL limited to <code>workspace/</code> with an expiry and max-use count, revoke it in one click, and keep <code>private/</code> encrypted with its own key without uploading user files to a server.</p>
         </div>
         <div class="why-callout-item">
-          <span class="why-label">What to try first</span>
-          <p>Click <strong>Seed OPFS &amp; Mint /workspace Token</strong> and <strong>Fetch /cap/.../notes.md</strong> (<code>200</code>), then run <strong>Escape &amp; Write Probes</strong> (<code>403</code>) and the <strong>Attack Lab</strong> below.</p>
+          <span class="why-label">How the tests work</span>
+          <p>Click <strong>Seed OPFS &amp; Mint /workspace Token</strong> and <strong>Fetch /cap/.../notes.md</strong> (<code>200</code>), then run <strong>Run Escape &amp; Write Probes</strong> (<code>403</code>) and <strong>Revoke Active Token</strong> (<code>410</code>). Next, run the four buttons in the <strong>Attack Lab</strong> to compare raw disk inspection, opaque-iframe blocking, cross-slice decryption failure, and same-origin key risk.</p>
         </div>
       </div>
     </section>
@@ -71,9 +71,9 @@
       </div>
       <div class="try-grid">
         <article class="try-card">
-          <h3>1. Seed OPFS &amp; Read Allowed Slice</h3>
+          <h3>1. Seed Encrypted Files &amp; Read Allowed Folder</h3>
           <p>
-            Encrypts <code>private/</code>, <code>workspace/</code>, and <code>shared/</code> with per-slice AES-256-GCM keys inside <code>opfs://vault/&lt;hash&gt;.enc</code>, mints a <code>read-only</code> token for <code>workspace</code> (5 uses, 300s TTL), and fetches <code>/cap/&lt;token&gt;/notes.md</code>.
+            Creates encrypted <code>private/</code>, <code>workspace/</code>, and <code>shared/</code> folders in local browser storage (OPFS), mints a 5-use read-only token for <code>workspace/</code>, and fetches <code>notes.md</code> through the Service Worker (<code>200 OK</code>).
           </p>
           <div class="try-actions">
             <button type="button" id="try-step-1" class="primary-btn">Seed OPFS &amp; Mint /workspace Token</button>
@@ -82,9 +82,9 @@
         </article>
 
         <article class="try-card">
-          <h3>2. Attempt Escape &amp; Write Escalation</h3>
+          <h3>2. Try Path Traversal &amp; Unauthorized Writes</h3>
           <p>
-            Probes <code>../private/payroll.csv</code> traversal and a <code>POST</code> append request against the active <code>read-only</code> token. Both fail closed with <code>403</code> and appear in the Wire Audit Log.
+            Attempts to climb out of <code>workspace/</code> to <code>../private/payroll.csv</code> and tries appending data with <code>POST</code> on a read-only token. Both are blocked locally with <code>403</code> and logged in the Wire Inspector.
           </p>
           <div class="try-actions">
             <button type="button" id="try-step-2" class="primary-btn">Run Escape &amp; Write Probes</button>
@@ -92,9 +92,9 @@
         </article>
 
         <article class="try-card">
-          <h3>3. Revoke Token &amp; Re-Fetch</h3>
+          <h3>3. Revoke the Token &amp; Verify Immediate Cutoff</h3>
           <p>
-            Marks the active capability token revoked in the Service Worker registry and immediately re-fetches <code>/cap/&lt;token&gt;/notes.md</code> to observe <code>410 TOKEN_REVOKED</code>.
+            Revokes the active token inside the Service Worker and immediately retries <code>/cap/&lt;token&gt;/notes.md</code>, confirming the file is cut off with <code>410 TOKEN_REVOKED</code>.
           </p>
           <div class="try-actions">
             <button type="button" id="try-step-3" class="primary-btn">Revoke Active Token &amp; Re-Fetch</button>
@@ -106,12 +106,12 @@
     <section class="attack-lab panel" aria-labelledby="attack-lab-heading">
       <div class="panel-header">
         <div>
-          <h2 id="attack-lab-heading">OPFS Encryption &amp; Opaque Sandbox Attack Lab</h2>
+          <h2 id="attack-lab-heading">4-Boundary Attack Lab: Encryption vs. Origin Isolation</h2>
           <p class="panel-sub">
-            Compare all four boundaries directly: <strong>(1)</strong> raw OPFS disk listing shows salted <code>blob-&lt;hash&gt;.enc</code> files, <strong>(2)</strong> an opaque-origin <code>&lt;iframe sandbox="allow-scripts"&gt;</code> is blocked from OPFS &amp; IndexedDB with <code>SecurityError</code> and can only request files over a transferred <code>MessageChannel</code> port, <strong>(3)</strong> wrong-slice AES-256-GCM decryption rejects with <code>OperationError</code>, and <strong>(4)</strong> a <em>same-origin</em> script can open shared IndexedDB (<code>slice-vault-keystore</code>) and decrypt <code>private/payroll.csv</code>—proving why opaque-origin isolation is mandatory.
+            Run all four probes to see what each defense actually stops: <strong>(1)</strong> raw OPFS listing reveals only hashed <code>blob-&lt;hash&gt;.enc</code> ciphertext, <strong>(2)</strong> an opaque sandboxed iframe gets <code>SecurityError</code> on OPFS/IndexedDB and must talk over a transferred <code>MessageChannel</code>, <strong>(3)</strong> decrypting <code>private/</code> with the <code>workspace/</code> key fails with <code>OperationError</code>, and <strong>(4)</strong> a same-origin script can still open shared IndexedDB to decrypt <code>private/payroll.csv</code>—showing why opaque sandboxing is required.
           </p>
         </div>
-        <span id="vault-crypto-pill" class="pill pill-ok">Vault: AES-256-GCM + Opaque Hash</span>
+        <span id="vault-crypto-pill" class="pill pill-ok">Vault: AES-256-GCM + Hashed Names</span>
       </div>
 
       <div class="attack-actions">
@@ -464,9 +464,39 @@
       </section>
 
       <figcaption>
-        Capability evaluation and AES-256-GCM encryption run inside the browser origin boundary. File payloads remain in local OPFS storage while optional audit metadata can echo to <code>POST /api/audit-echo</code>.
+        Capability checks and AES-256-GCM encryption run locally inside your browser. File contents stay in OPFS storage while optional decision metadata can echo to <code>POST /api/audit-echo</code>.
       </figcaption>
     </figure>
+
+    <details class="glossary-panel">
+      <summary>Key terms &amp; further reading</summary>
+      <dl class="glossary-list">
+        <div class="glossary-entry">
+          <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system" target="_blank" rel="noopener noreferrer">Origin Private File System (OPFS)</a></dt>
+          <dd>A fast, browser-managed local file system private to each web origin where this lab stores encrypted file slices without sending file bytes to a server.</dd>
+        </div>
+        <div class="glossary-entry">
+          <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API" target="_blank" rel="noopener noreferrer">Service Worker FetchEvent</a></dt>
+          <dd>A background script that intercepts <code>fetch("/cap/...")</code> requests locally in the browser to check token permissions before reading or writing OPFS.</dd>
+        </div>
+        <div class="glossary-entry">
+          <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/encrypt#aes-gcm" target="_blank" rel="noopener noreferrer">Per-Slice AES-256-GCM Encryption</a></dt>
+          <dd>Authenticated encryption using a separate non-extractable key for each folder (<code>workspace</code>, <code>shared</code>, <code>private</code>) so one slice's key cannot decrypt another.</dd>
+        </div>
+        <div class="glossary-entry">
+          <dt><a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox" target="_blank" rel="noopener noreferrer">Opaque-Origin Sandbox (&lt;iframe sandbox="allow-scripts"&gt;)</a></dt>
+          <dd>An iframe with a unique throwaway origin (<code>null</code>) that throws <code>SecurityError</code> on direct OPFS and IndexedDB access, forcing reads through a brokered channel.</dd>
+        </div>
+        <div class="glossary-entry">
+          <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/MessageChannel" target="_blank" rel="noopener noreferrer">MessageChannel Capability Bridge</a></dt>
+          <dd>A private two-way port pair handed to the opaque iframe so it can request allowed files using its capability token without ever touching browser storage directly.</dd>
+        </div>
+        <div class="glossary-entry">
+          <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API" target="_blank" rel="noopener noreferrer">Shared Same-Origin IndexedDB</a></dt>
+          <dd>The browser database storing non-extractable key handles—accessible to any same-origin script, which is why Attack #4 proves opaque sandboxing is essential.</dd>
+        </div>
+      </dl>
+    </details>
 
     <section id="developer-code" class="dev-blueprint" aria-label="How this lab is set up and developer code blueprint">
       <div class="blueprint-header">

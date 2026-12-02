@@ -232,7 +232,9 @@
     font-weight: 500;
     line-height: 1.3;
     max-inline-size: 100%;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    flex-shrink: 0;
+    overflow-wrap: normal;
   }
 
   .pill-ok {
@@ -416,6 +418,9 @@
     text-transform: uppercase;
     padding: 0.14rem 0.48rem;
     border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    overflow-wrap: normal;
   }
 
   .arch-node-tag {
@@ -444,7 +449,8 @@
     font-size: 0.9rem;
     line-height: 1.3;
     color: var(--ink);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   .arch-node-broker .arch-node-title {
@@ -476,7 +482,8 @@
     border: 1px solid var(--hairline);
     color: var(--ink);
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   .arch-code-allow {
@@ -507,7 +514,8 @@
   .arch-footnote,
   .arch-note,
   .arch-worker-desc {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   .arch-bullets code,
@@ -581,7 +589,9 @@
     border-radius: 4px;
     font-family: var(--font-mono);
     font-size: 0.72rem;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    flex-shrink: 0;
+    overflow-wrap: normal;
   }
 
   .arch-worker-bar {
@@ -625,7 +635,7 @@
     }
   }
 
-  @container arch-diagram (min-width: 880px) {
+  @container arch-diagram (min-width: 960px) {
     .arch-flow {
       grid-template-columns: minmax(175px, 0.9fr) auto minmax(265px, 1.35fr) auto minmax(215px, 1.05fr);
       align-items: stretch;
@@ -983,6 +993,8 @@
 
   .table-wrap {
     overflow-x: auto;
+    max-inline-size: 100%;
+    -webkit-overflow-scrolling: touch;
   }
 
   .token-table {
@@ -997,7 +1009,6 @@
     padding: 0.45rem 0.5rem;
     border-block-end: 1px solid var(--hairline);
     vertical-align: middle;
-    overflow-wrap: anywhere;
   }
 
   .token-table th {
@@ -1005,6 +1016,27 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--ink-muted);
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
+  .token-table td {
+    overflow-wrap: break-word;
+    word-break: normal;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .token-table td:nth-child(1) {
+    min-inline-size: 10rem;
+  }
+
+  .token-table td:nth-child(2),
+  .token-table td:nth-child(3),
+  .token-table td:nth-child(4),
+  .token-table td:nth-child(5),
+  .token-table td:nth-child(6) {
+    white-space: nowrap;
   }
 
   .token-row.is-active {
@@ -1047,7 +1079,9 @@
     font-size: 0.73rem;
     color: var(--ink);
     max-inline-size: 100%;
-    overflow-wrap: anywhere;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   /* High-contrast dark code & HTTP wire blocks (explicit #18181b / #f4f4f5) */
@@ -1062,8 +1096,10 @@
     font-size: 0.79rem;
     line-height: 1.5;
     overflow: auto;
+    max-inline-size: 100%;
     white-space: pre-wrap;
-    word-break: break-word;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   pre.code-view code {
@@ -1465,6 +1501,67 @@
   .attack-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.glossary-panel {
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  padding: 12px 16px;
+  color: var(--ink);
+}
+.glossary-panel > summary {
+  cursor: pointer;
+  font-family: var(--font-serif);
+  font-size: 1.06rem;
+  font-weight: 600;
+  color: var(--ink);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.glossary-panel > summary::-webkit-details-marker {
+  display: none;
+}
+.glossary-panel > summary::after {
+  content: "+";
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--ink-muted);
+}
+.glossary-panel[open] > summary::after {
+  content: "−";
+}
+.glossary-panel[open] > summary {
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+.glossary-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px 16px;
+  margin: 0;
+}
+.glossary-entry {
+  background: var(--surface-subtle);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.glossary-entry dt {
+  font-weight: 600;
+  font-size: 0.86rem;
+  margin: 0 0 4px;
+}
+.glossary-entry dd {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-muted);
 }
 
 .hl-kw { color: #c084fc; font-weight: 500; }

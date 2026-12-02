@@ -201,7 +201,7 @@ describe("Cloudflare Edge Worker routes", () => {
     assert.equal(/\sstyle=/i.test(figure), false, "Diagram must not use inline style attributes");
     assert.match(figure, /MessageChannel/);
     assert.match(css, /container:\s*arch-diagram\s*\/\s*inline-size/);
-    assert.match(css, /@container\s+arch-diagram\s*\(min-width:\s*880px\)/);
+    assert.match(css, /@container\s+arch-diagram\s*\(min-width:\s*960px\)/);
     assert.equal(/\.diagram-card\s+svg\s*\{/.test(css), false, "styles.css must not stretch .diagram-card svg to 100%");
   });
 
